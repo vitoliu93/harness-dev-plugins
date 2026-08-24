@@ -17,7 +17,8 @@
     "gitee-issue-finalize": "team-plugins:gitee-issue-finalize",
     "project-deploy": "team-plugins:project-deploy",
     "debrief": "dev-kit:debrief",
-    "recall": "dev-kit:recall"
+    "recall": "dev-kit:recall",
+    "dispatch-vendors": "use-agents"
   },
   "namespace_folds": {
     "_comment": "vito-agent-plugins:* and dev-kit:* are equivalent prefixes",
