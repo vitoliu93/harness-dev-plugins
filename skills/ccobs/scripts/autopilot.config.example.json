@@ -1,0 +1,33 @@
+{
+  "limits": { "bundles": 3, "items": 5, "agentMinutes": 40, "runHours": 4, "retries": 2 },
+  "roles": {
+    "acceptance": [{ "alias": "deepseek-flash" }, { "alias": "sonnet" }],
+    "developer": [{ "alias": "gemini-flash" }, { "alias": "deepseek-flash" }, { "alias": "sonnet" }],
+    "reviewer": [{ "alias": "opus", "effort": "medium" }, { "alias": "deepseek-flash" }, { "alias": "sonnet" }]
+  },
+  "deployCmd": "python3 ~/work/team-plugins/skills/project-deploy/scripts/release.py release {targets}",
+  "repos": {
+    "agent-plugins": { "path": "~/codebase/projects/agent-plugins", "branch": "main", "bump": true,
+      "listTests": "git ls-files 'skills/**/*.test.ts' 'hooks/**/*.test.ts'", "runTest": "bun test ./{file}" },
+    "team-plugins": { "path": "~/work/team-plugins", "branch": "main", "bump": true,
+      "listTests": "true", "runTest": "true" },
+    "app-cli": { "path": "~/work/app-cli", "branch": "dev", "issue": true, "cloneDeps": true,
+      "install": "bun install --frozen-lockfile", "prepare": "bun run build",
+      "listTests": "git ls-files 'packages/*/test/**/*.test.ts' 'scripts/**/*.test.ts'", "runTest": "bun test ./{file}" },
+    "desktop-app": { "path": "~/work/desktop-app", "branch": "dev", "issue": true, "cloneDeps": true,
+      "install": "npm ci",
+      "listTests": "git ls-files 'test/*.test.mjs' 'test/*.test.ts'", "runTest": "node --experimental-strip-types --test {file}" },
+    "web-front": { "path": "~/work/web-front", "branch": "dev", "issue": true, "cloneDeps": true, "deploy": "frontend",
+      "install": "npm ci",
+      "listTests": "git ls-files 'src/**/*.test.ts' 'src/**/*.test.tsx' 'test/**/*.test.ts' 'test/**/*.test.tsx' | grep -v test/api-e2e", "runTest": "npx vitest run {file}" },
+    "video-editor": { "path": "~/work/opencut", "branch": "dev", "issue": true, "cloneDeps": true, "deploy": "video-editor",
+      "install": "bun install --frozen-lockfile",
+      "listTests": "git ls-files '*.test.ts' '*.test.tsx'", "runTest": "bun test ./{file}" },
+    "backend-service": { "path": "~/work/backend-service", "branch": "dev", "issue": true, "deploy": "backend",
+      "install": "uv sync --frozen",
+      "listTests": "git ls-files 'tests/**/test_*.py' | grep -v tests/integration", "runTest": "uv run --frozen pytest -q {file}" },
+    "agent-service": { "path": "~/work/agent-service", "branch": "dev", "issue": true, "deploy": "agent",
+      "install": "uv sync --frozen",
+      "listTests": "git ls-files 'tests/**/test_*.py'", "runTest": "uv run --frozen pytest -q -m 'not external' {file}" }
+  }
+}
