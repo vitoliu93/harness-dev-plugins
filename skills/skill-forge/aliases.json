@@ -19,6 +19,7 @@
     "project-deploy": "team-plugins:project-deploy",
     "debrief": "dev-kit:debrief",
     "recall": "dev-kit:recall",
+    "skill-review": "skill-forge",
     "dispatch-vendors": "use-agents"
   },
   "namespace_folds": {
