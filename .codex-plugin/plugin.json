@@ -1,6 +1,6 @@
 {
   "name": "dev-kit",
-  "version": "2.85.0",
+  "version": "2.86.0",
   "description": "Cross-client agent toolkit with 14 shared skills, local model routes, and skill quality guards.",
   "author": {
     "name": "vito",

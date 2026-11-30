@@ -1,0 +1,96 @@
+# dev-kit-fleet
+
+A Claude Code Mod: the runtime for supervising and orchestrating Claude Code
+agents. The `chief-of-staff` and `orchestrate` skills hold the judgment; this
+Mod does the mechanical part without spending tokens.
+
+Claude Code only. Codex ignores this directory.
+
+## What it does
+
+A supervisor session opens a run and names its workers. From then on, in each
+member session, the Mod:
+
+- **reports up**: writes the member's state to a status file at each turn end
+  and tool call;
+- **wakes the supervisor**: one `[fleet <run>]` prompt when a worker ends a
+  turn, a watched git ref or probe output changes, a working member is quiet
+  past the stall limit, or the heartbeat interval passes. Changes within the
+  settle window (20 s) arrive as one prompt; a wake waits for the supervisor's
+  own turn to end;
+- **steers down**: sends a steer file to a worker as a cross-session message,
+  which reaches it inside its running turn, and records the receipt;
+- **shares facts**: injects the run's board file into each worker when it
+  joins, when the board changes, and after a compaction;
+- **gates writes**: denies a member's Bash command that matches a gate rule in
+  the board, and gives the model the reason.
+
+A session that is not in a run gets no added context. The Mod checks for a
+member file every 10 seconds and otherwise only passes events through.
+
+## Install
+
+```
+/plugin marketplace add <checkout-path>
+/plugin install dev-kit-fleet@vito-agents
+```
+
+Function hooks must be enabled or the Mod never loads:
+`{"env": {"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"}}` in your settings. From a
+checkout, for one session: `claude --plugin-dir <checkout-path>/mods/fleet`.
+
+Every session that should join a run needs the Mod loaded, the workers too.
+
+## Use
+
+Inside a session with the Mod, the Bash command `fleet <args>` is rewritten to
+`scripts/fleet.ts` with the caller's session id. `fleet help` prints the guide
+the skills point to. `fleet: command not found` means the Mod is not loaded;
+the skills then fall back to `wait-result.sh` and `herdr agent prompt`.
+
+## Files
+
+Everything is a file under `${FLEET_DIR:-${CCOBS_DIR:-$HOME/.claude/observability}/fleet}`.
+Each file has one writer.
+
+| File | Writer |
+|---|---|
+| `members/<session id>.json` — run, role, name | `fleet.ts` |
+| `runs/<run>/run.json` — supervisor, intervals, probes | `fleet.ts` |
+| `runs/<run>/status/<session id>.json` — state, last answer, tool in flight, steer receipts | that session's Mod |
+| `runs/<run>/cursor.json` — what the supervisor was already told | the supervisor's Mod |
+| `runs/<run>/wakes/<ms>.md` — each wake prompt as sent | the supervisor's Mod |
+| `runs/<run>/steer/<id>.<target>.md`, `.sent` | `fleet.ts`; the Mod marks it sent |
+| `runs/<run>/board.md` — shared facts and gate rules | the supervisor |
+
+State lives in files, not in module variables: a hot reload restarts the module
+and would otherwise repeat sends.
+
+## Limits
+
+- A steer and a board note reach a worker as a message from another session,
+  not as the user. An instruction that needs the user's authority still goes
+  through `herdr agent prompt`.
+- A gate matches Bash commands only, including Bash run inside a REPL script.
+  It does not see MCP tools or file edits.
+- "Possibly stuck" is silence, not proof: no hook fires during one long tool
+  call. The wake names the tool in flight so the supervisor can tell.
+- A worker that ends its turn while its own background task still runs is
+  reported as a finished turn, with its last answer. It is reported again when
+  the task wakes it.
+- The Mod API is early access. `hooks/core.ts` is pure and holds the logic;
+  `hooks/register.ts` is the only file that touches the engine. Every hook
+  passes the event on when its own work fails.
+
+## Check
+
+```bash
+claude plugin validate --strict mods/fleet
+bunx tsc -p mods/fleet/tsconfig.json
+claude plugin test mods/fleet
+bash mods/fleet/scripts/live-probe.sh   # two real haiku sessions in Herdr, about 4 minutes
+```
+
+Run `live-probe.sh` after each Claude Code upgrade and before a release. Engine
+types for both Mods are in `mods/types/claude-code.d.ts`; refresh the file from
+the `plugin-authoring` skill of the new build.

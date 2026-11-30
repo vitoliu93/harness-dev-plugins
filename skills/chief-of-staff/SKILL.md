@@ -16,7 +16,8 @@ blockers, and keep delivery converging. Never write application code or touch
 its worktree.
 
 Load `use-agents` and read [watch.md](references/watch.md) before the first
-watch or steer.
+watch or steer. Before you launch a second agent, load `orchestrate`: its
+write-boundary and review rules apply to every agent you start.
 
 ## Verify primary evidence
 
@@ -27,8 +28,12 @@ watch or steer.
 
 ## Watch and steer
 
-- Watch via use-agents `scripts/wait-result.sh` in the background, never a
-  hand-written loop or sleep; re-arm per [watch.md](references/watch.md).
+- In Claude Code, run the Bash command `fleet help` first. A printed guide
+  means the fleet mod is loaded: follow it to watch, steer, share facts, and
+  gate live writes. `command not found` means no mod: use the sentinel.
+- Without the mod, watch via use-agents `scripts/wait-result.sh` in the
+  background, never a hand-written loop or sleep; re-arm per
+  [watch.md](references/watch.md).
 - Set the interval from the next expected output, and tell the user the plan
   and the next report time before you arm the first sentinel.
 - Track milestone start time and tangible output (commits and artifact mtimes);
@@ -61,6 +66,8 @@ watch or steer.
 - Write granted authority, settled decisions, verified facts, milestone start
   times, and last-read message ids to one ledger file outside the repo as they
   change. After a restart or compaction, read it and re-arm before acting.
+- The ledger header states the authority in force now. Rewrite the header when
+  authority changes; the timeline below it is history.
 - When an external workflow rule or skill causes systemic waste, patch it
   outside the supervised worktree rather than only rescuing the current run.
 

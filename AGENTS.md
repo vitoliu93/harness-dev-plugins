@@ -44,14 +44,23 @@ bun skills/skill-forge/scripts/build_skill_atlas.ts --workspace-root skills --fa
 claude plugin validate --strict .
 claude plugin validate --strict mods/jev
 bunx tsc -p mods/jev/tsconfig.json
+claude plugin validate --strict mods/fleet
+bunx tsc -p mods/fleet/tsconfig.json
+claude plugin test mods/fleet
 ```
 
+修改 `mods/fleet/` 后，或 Claude Code 升级后，再运行 `bash mods/fleet/scripts/live-probe.sh`（在 Herdr 里起两个真实会话，约 4 分钟）。两个 mod 共用 `mods/types/claude-code.d.ts`；升级后从新版本的 `plugin-authoring` 技能里取这个文件覆盖它。
+
 如果一条 `&&` 命令中的前一项失败，后面的命令不会执行。修好后要分别重跑。
+
+## Mod 开发
+
+mod 接口是 EARLY ACCESS，每个版本都可能变，仓库里不存它的文档。查接口用 `bun mods/mod-docs.ts`：不带参数时列出当前版本的指南、示例和类型文件在本机的位置，并报告 `mods/types` 是否过期；带事件名、`$` 方法或类型名时直接给出声明和注释。说明见 `mods/README.md`。
 
 ## 发布
 
 - 代码改完、`## 检查` 里的命令全部通过后，直接 commit 并 push 到 origin/main，不用等用户再单独说一次。
-- 每次发布把所有版本位置改成同一版本，再提交和推送，否则客户端可能无法发现更新。位置不止三处：`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`.claude-plugin/marketplace.json` 的 `metadata.version` 与**每个** `plugins` 条目，以及每个子插件自己的 `.claude-plugin/plugin.json`（现为 `mods/jev/`）。
+- 每次发布把所有版本位置改成同一版本，再提交和推送，否则客户端可能无法发现更新。位置不止三处：`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`.claude-plugin/marketplace.json` 的 `metadata.version` 与**每个** `plugins` 条目，以及每个子插件自己的 `.claude-plugin/plugin.json`（现为 `mods/jev/`、`mods/fleet/`）。
 - `skills/` 只通过插件分发，不要在 `~/.agents/skills` 创建软链接。
-- `vito-agents` marketplace 托管 `dev-kit` 和它的子插件 `dev-kit-jev`（`mods/jev/`）。`study-kit` 已在 2026-07-28 合入本仓库，不需要跨仓库同步。
+- `vito-agents` marketplace 托管 `dev-kit` 和它的子插件 `dev-kit-jev`（`mods/jev/`）、`dev-kit-fleet`（`mods/fleet/`）。`study-kit` 已在 2026-07-28 合入本仓库，不需要跨仓库同步。
 - 本仓库公开。技能示例引用真实会话时，函数名、工单号、模块名和人名必须改成虚构内容，只保留示例结构。
