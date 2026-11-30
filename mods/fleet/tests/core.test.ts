@@ -30,10 +30,13 @@ describe('gate rules', () => {
 })
 
 describe('cli rewrite', () => {
-  test('only a command that starts with fleet', () => {
-    expect(core.rewriteCli('fleet open r --workers a', '/m', 'S')).toBe("FLEET_SELF='S' bun '/m/scripts/fleet.ts' open r --workers a")
+  test('defines fleet for a command that calls it, anywhere in a compound command', () => {
+    const def = "fleet() { FLEET_SELF='S' bun '/m/scripts/fleet.ts' \"$@\"; }; "
+    expect(core.rewriteCli('fleet open r --workers a', '/m', 'S')).toBe(def + 'fleet open r --workers a')
+    expect(core.rewriteCli('cd /x && fleet status r; echo done', '/m', 'S')).toBe(def + 'cd /x && fleet status r; echo done')
     expect(core.rewriteCli('echo fleet open', '/m', 'S')).toBe(null)
     expect(core.rewriteCli('fleetctl x', '/m', 'S')).toBe(null)
+    expect(core.rewriteCli('ls mods/fleet', '/m', 'S')).toBe(null)
   })
 })
 

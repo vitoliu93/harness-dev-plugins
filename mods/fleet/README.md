@@ -26,7 +26,8 @@ member session, the Mod:
   the board, and gives the model the reason.
 
 A session that is not in a run gets no added context. The Mod checks for a
-member file every 10 seconds and otherwise only passes events through.
+member file every 10 seconds and at each turn boundary, and otherwise only
+passes events through.
 
 ## Install
 
@@ -43,8 +44,9 @@ Every session that should join a run needs the Mod loaded, the workers too.
 
 ## Use
 
-Inside a session with the Mod, the Bash command `fleet <args>` is rewritten to
-`scripts/fleet.ts` with the caller's session id. `fleet help` prints the guide
+Inside a session with the Mod, a Bash command that calls `fleet` gets a shell
+function in front of it that runs `scripts/fleet.ts` with the caller's session
+id. `fleet help` prints the guide
 the skills point to. `fleet: command not found` means the Mod is not loaded;
 the skills then fall back to `wait-result.sh` and `herdr agent prompt`.
 

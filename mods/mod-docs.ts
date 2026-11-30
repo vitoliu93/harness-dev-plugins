@@ -18,7 +18,8 @@ const cmp = (a: string, b: string) => { const x = a.split('.').map(Number), y = 
 const scan = (root: string, pattern: string) => existsSync(root) ? [...new Glob(pattern).scanSync({ cwd: root, absolute: true, dot: true, onlyFiles: false })] : []
 const head = (p: string) => { try { return readFileSync(p, 'utf8').slice(0, 200) } catch { return '' } }
 
-const installed = ver(Bun.spawnSync(['claude', '--version']).stdout.toString())
+const installed = (() => { try { return ver(Bun.spawnSync(['claude', '--version']).stdout.toString()) } catch { return '0.0.0' } })()
+const known = installed !== '0.0.0'
 const tmps = [...new Set(['/private/tmp', '/tmp', (process.env.TMPDIR ?? '').replace(/\/$/, '')].filter(Boolean))]
 const skillDirs = tmps.flatMap(t => scan(t, 'claude-*/bundled-skills/*/*/plugin-authoring')).filter(d => existsSync(d + '/reference.md'))
   .map(d => ({ dir: d, v: ver(d.split('/bundled-skills/')[1] ?? ''), at: statSync(d).mtimeMs }))
@@ -35,6 +36,7 @@ const HOWTO = 'Load the plugin-authoring skill in any Claude Code session (it wr
 
 if (args[0] === '--sync') {
   if (!fresh) { console.error('No engine-written types on this machine. ' + HOWTO); process.exit(1) }
+  if (have !== 'none' && cmp(fresh.v, have) < 0) { console.error('The newest types here are ' + fresh.v + ', older than the committed ' + have + '. Nothing written. ' + HOWTO); process.exit(1) }
   writeFileSync(committed, readFileSync(fresh.path))
   console.log('mods/types/claude-code.d.ts: ' + have + ' → ' + fresh.v + '  (from ' + fresh.path + ')')
   process.exit(0)
@@ -43,15 +45,15 @@ if (args[0] === '--sync') {
 if (!args.length) {
   const text = existsSync(types.path) ? readFileSync(types.path, 'utf8') : ''
   const events = new Set([...text.matchAll(/^      '([a-z]+\.[a-zA-Z.]+)':/gm)].map(m => m[1]))
-  console.log('Claude Code installed: ' + installed)
+  console.log('Claude Code installed: ' + (known ? installed : 'not found on PATH'))
   console.log('types   ' + types.path + '  (' + types.v + ', ' + events.size + ' events and calls) — every event, $ method and element, with doc comments')
   if (docs) {
     console.log('guide   ' + docs.dir + '/reference.md  (' + docs.v + ') — event list, streaming, ui.render, $.state, testing, --plugin-dir')
     console.log('look    ' + docs.dir + '/look.md — themes')
     console.log('examples ' + docs.dir + '/examples/ — ' + scan(docs.dir + '/examples', '*').map(p => p.split('/').pop()).sort().join(' '))
   } else console.log('guide   not on this machine. ' + HOWTO)
-  console.log('committed mods/types/claude-code.d.ts: ' + have + (have === installed ? ' (current)' : ' — STALE against ' + installed + ': run bun mods/mod-docs.ts --sync, then the tsc and test checks'))
-  if (docs && docs.v !== installed) console.log('The guide is from ' + docs.v + ', not ' + installed + '. ' + HOWTO)
+  console.log('committed mods/types/claude-code.d.ts: ' + have + (!known ? '' : have === installed ? ' (current)' : ' — STALE against ' + installed + ': run bun mods/mod-docs.ts --sync, then the tsc and test checks'))
+  if (docs && known && docs.v !== installed) console.log('The guide is from ' + docs.v + ', not ' + installed + '. ' + HOWTO)
   console.log("lookup  bun mods/mod-docs.ts 'tool.call' | '$.session.send' | SessionUsage")
   process.exit(0)
 }
