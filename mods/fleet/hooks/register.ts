@@ -7,6 +7,7 @@ type Mem = {
   busy: boolean; flying: Map<string, core.Flying>
   pendingSince: number; submitting: boolean; probeOut: Record<string, string>
   gates: { mtime: number; list: core.Gate[] }
+  entering: Promise<core.Member | null> | null
 }
 
 async function readJson<T>($: any, path: string): Promise<T | null> {
@@ -44,14 +45,15 @@ async function board($: any, mem: Mem, force: boolean) {
 
 async function gate($: any, mem: Mem, command: string): Promise<string | null> {
   if (!mem.member) return null
-  if (mem.member.role === 'sup' && /^\s*fleet\s+steer\s/.test(command)) return null
+  const steer = mem.member.role === 'sup' && /^\s*fleet\s+steer\s/.test(command)
+  const probe = steer ? command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''") : command
   const base = core.runDir(mem.dir, mem.member.run)
   const file = base + '/board.md'
   if (!(await $.fs.exists(file))) return null
   const st = await $.fs.stat(file)
   if (st.mtimeMs !== mem.gates.mtime) mem.gates = { mtime: st.mtimeMs, list: core.parseGates(String(await $.fs.read(file))).gates }
   for (const g of mem.gates.list) {
-    if (!g.match.test(command)) continue
+    if (!g.match.test(probe)) continue
     let age: number | null = null
     if (g.need) {
       const p = g.need.path.startsWith('/') ? g.need.path : base + '/' + g.need.path
@@ -133,6 +135,11 @@ async function wake($: any, mem: Mem, base: string, text: string, prev: core.Cur
 }
 
 async function enter($: any, mem: Mem): Promise<core.Member | null> {
+  if (!mem.entering) mem.entering = enterOnce($, mem).finally(() => { mem.entering = null })
+  return mem.entering
+}
+
+async function enterOnce($: any, mem: Mem): Promise<core.Member | null> {
   if (!mem.dir) mem.dir = core.fleetDir(await $.env.get('HOME'), await $.env.get('FLEET_DIR'), await $.env.get('CCOBS_DIR'))
   mem.sid = await $.session.id()
   const m = await readJson<core.Member>($, core.memberFile(mem.dir, mem.sid))
@@ -182,7 +189,7 @@ async function onTool($: any, mem: Mem, e: any, done: boolean) {
 }
 
 export const register: Register = (on) => {
-  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, gates: { mtime: -1, list: [] } }
+  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, gates: { mtime: -1, list: [] }, entering: null }
 
   on('session.start', async ($: any, e: any, next: any) => {
     const r = await next(e)

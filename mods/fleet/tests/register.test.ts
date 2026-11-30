@@ -172,6 +172,9 @@ describe('the supervisor', () => {
     expect(w.out.calls.length).toBe(1)
     const denied: any = await $.tool.call({ tool: 'Bash', command: 'sheet-write demo --live' })
     expect(JSON.stringify(denied)).toContain('fleet 拦截')
+    const chained: any = await $.tool.call({ tool: 'Bash', command: "fleet steer r w-alpha '继续'; sheet-write demo --live" })
+    expect(JSON.stringify(chained)).toContain('fleet 拦截')
+    expect(w.out.calls.length).toBe(1)
   })
   test('a wake that fails to submit is sent again', async ($, on) => {
     const w = world(on)

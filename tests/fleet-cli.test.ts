@@ -35,6 +35,8 @@ test('a bad name, an unknown option or a missing herdr writes nothing', () => {
   expect(run(['open', 'r', '--workers', 'w.1=' + WRK]).code).toBe(2)
   expect(run(['open', 'r', '--workers', 'all=' + WRK]).code).toBe(2)
   expect(run(['open', 'r', '--wrokers', 'x']).code).toBe(2)
+  expect(run(['open', '.']).code).toBe(2)
+  expect(run(['open', '..']).code).toBe(2)
   const noHerdr = run(['open', 'r', '--workers', 'w-alpha'], { PATH: resolve(process.execPath, '..') })
   expect(noHerdr.code).toBe(2); expect(noHerdr.out).toContain('<名字>=<会话 id>')
   expect(existsSync(dir + '/runs')).toBe(false); expect(existsSync(dir + '/members')).toBe(false)
