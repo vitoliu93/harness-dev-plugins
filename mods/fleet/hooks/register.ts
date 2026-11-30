@@ -1,0 +1,216 @@
+import type { Register } from 'claude-code'
+import * as core from './core.js'
+
+type Mem = {
+  dir: string; sid: string; ticks: number; ticking: boolean
+  member: core.Member | null; status: core.Status | null; dirty: boolean
+  busy: boolean; flying: Map<string, core.Flying>
+  pendingSince: number; submitting: boolean; probeOut: Record<string, string>
+  gates: { mtime: number; list: core.Gate[] }
+}
+
+async function readJson<T>($: any, path: string): Promise<T | null> {
+  if (!(await $.fs.exists(path))) return null
+  return core.parse<T>(await $.fs.read(path))
+}
+
+async function flush($: any, mem: Mem) {
+  if (!mem.member || !mem.status) return
+  mem.dirty = false
+  await $.fs.write(core.statusFile(mem.dir, mem.member.run, mem.sid), JSON.stringify(mem.status))
+}
+
+async function join($: any, mem: Mem, m: core.Member) {
+  const now = await $.clock.now()
+  const old = await readJson<core.Status>($, core.statusFile(mem.dir, m.run, mem.sid))
+  mem.member = m
+  mem.status = old ? { ...old, name: m.name, role: m.role, nonce: m.nonce, state: mem.busy ? 'working' : old.state } : core.newStatus(mem.sid, m, now, mem.busy)
+  mem.gates = { mtime: -1, list: [] }
+  await flush($, mem)
+}
+
+async function board($: any, mem: Mem, force: boolean) {
+  if (!mem.member || !mem.status) return
+  if (mem.member.role !== 'worker' && !force) return
+  const file = core.runDir(mem.dir, mem.member.run) + '/board.md'
+  if (!(await $.fs.exists(file))) return
+  const text = String(await $.fs.read(file))
+  const h = core.hash(text)
+  if (!text.trim() || (!force && h === mem.status.board)) return
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: core.boardNote(mem.member.run, file, text) }] } })
+  mem.status.board = h
+  await flush($, mem)
+}
+
+async function gate($: any, mem: Mem, command: string): Promise<string | null> {
+  if (!mem.member) return null
+  const base = core.runDir(mem.dir, mem.member.run)
+  const file = base + '/board.md'
+  if (!(await $.fs.exists(file))) return null
+  const st = await $.fs.stat(file)
+  if (st.mtimeMs !== mem.gates.mtime) mem.gates = { mtime: st.mtimeMs, list: core.parseGates(String(await $.fs.read(file))).gates }
+  for (const g of mem.gates.list) {
+    if (!g.match.test(command)) continue
+    let age: number | null = null
+    if (g.need) {
+      const p = g.need.path.startsWith('/') ? g.need.path : base + '/' + g.need.path
+      if (await $.fs.exists(p)) age = ((await $.clock.now()) - (await $.fs.stat(p)).mtimeMs) / 60000
+    }
+    const why = core.gateVerdict(g, mem.member.name, age)
+    if (why) return why
+  }
+  return null
+}
+
+async function statuses($: any, mem: Mem, run: string): Promise<core.Status[]> {
+  const d = core.runDir(mem.dir, run) + '/status'
+  if (!(await $.fs.exists(d))) return []
+  const out: core.Status[] = []
+  for (const f of await $.fs.list(d)) {
+    if (!String(f.name).endsWith('.json')) continue
+    const s = await readJson<core.Status>($, d + '/' + f.name)
+    if (s && s.sid) out.push(s)
+  }
+  return out
+}
+
+async function steers($: any, mem: Mem, all: core.Status[]) {
+  if (!mem.member) return
+  const d = core.runDir(mem.dir, mem.member.run) + '/steer'
+  if (!(await $.fs.exists(d))) return
+  const names = new Set<string>((await $.fs.list(d)).map((f: any) => String(f.name)))
+  const workers = all.filter(s => s.role === 'worker')
+  for (const file of [...names].sort()) {
+    const st = core.steerOf(file)
+    if (!st || names.has(file + '.sent')) continue
+    const targets = st.target === 'all' ? workers : workers.filter(s => s.name === st.target)
+    const text = core.steerNote(mem.member.run, st.id, String(await $.fs.read(d + '/' + file)))
+    const results: unknown[] = []
+    for (const t of targets) {
+      try { const r = await $.session.send({ to: { sessionId: t.sid }, text }); results.push({ name: t.name, isDelivered: r?.isDelivered !== false }) }
+      catch (err) { results.push({ name: t.name, isDelivered: false, error: String(err).slice(0, 200) }) }
+    }
+    await $.fs.write(d + '/' + file + '.sent', JSON.stringify({ at: await $.clock.now(), results }))
+  }
+}
+
+async function watch($: any, mem: Mem, all: core.Status[]) {
+  if (!mem.member) return
+  const base = core.runDir(mem.dir, mem.member.run)
+  const run = await readJson<core.Run>($, base + '/run.json')
+  if (!run || run.sup !== mem.sid) return
+  for (const p of run.probes ?? []) {
+    const every = Math.max(1, Math.round((p.everySec * 1000) / core.TICK_MS))
+    if (mem.probeOut[p.name] !== undefined && mem.ticks % every !== 0) continue
+    try { const r = await $.process.run(p.argv, { timeoutMs: 8000 }); if (r.exitCode === 0) mem.probeOut[p.name] = String(r.stdout).trim().slice(0, 4000) } catch {}
+  }
+  const now = await $.clock.now()
+  const stored = await readJson<core.Cursor>($, base + '/cursor.json')
+  const cursor = stored ?? core.emptyCursor(now)
+  const d = core.diff(run, all, mem.probeOut, cursor, now)
+  if (!d.events.length) {
+    mem.pendingSince = 0
+    if (!stored || !core.sameCursor(cursor, d.next)) await $.fs.write(base + '/cursor.json', JSON.stringify(d.next))
+    return
+  }
+  if (!mem.pendingSince) mem.pendingSince = now
+  if (mem.busy || mem.submitting) return
+  if (!d.heartbeat && now - mem.pendingSince < run.settleSec * 1000) return
+  mem.submitting = true
+  try {
+    const text = core.digest(run, mem.dir, d.events)
+    await $.fs.write(base + '/wakes/' + now + '.md', text)
+    await $.fs.write(base + '/cursor.json', JSON.stringify({ ...d.next, wokeAt: now }))
+    await $.prompt.submit({ text })
+  } finally { mem.submitting = false; mem.pendingSince = 0 }
+}
+
+async function tick($: any, mem: Mem) {
+  if (mem.ticking) return
+  mem.ticking = true
+  try {
+    mem.ticks++
+    if (!mem.dir) mem.dir = core.fleetDir(await $.env.get('HOME'), await $.env.get('FLEET_DIR'), await $.env.get('CCOBS_DIR'))
+    mem.sid = await $.session.id()
+    if (!mem.member && mem.ticks % 2 === 0) return
+    const m = await readJson<core.Member>($, core.memberFile(mem.dir, mem.sid))
+    if (!m || !m.run) { mem.member = null; mem.status = null; return }
+    if (!mem.member || !mem.status || mem.member.run !== m.run) await join($, mem, m)
+    else if (mem.status.nonce !== m.nonce) { mem.member = m; mem.status.nonce = m.nonce; mem.status.name = m.name; mem.dirty = true }
+    await board($, mem, false)
+    if (mem.dirty) await flush($, mem)
+    if (m.role === 'sup') { const all = await statuses($, mem, m.run); await steers($, mem, all); await watch($, mem, all) }
+  } finally { mem.ticking = false }
+}
+
+async function onTurn($: any, mem: Mem, e: any, end: boolean) {
+  if (e.agentId) return
+  mem.busy = !end
+  if (!mem.status) return
+  const now = await $.clock.now()
+  mem.status.activeAt = now
+  if (end) {
+    mem.flying.clear()
+    Object.assign(mem.status, { state: 'idle', turnEndedAt: now, reason: String(e.reason ?? ''), answer: core.tail(String(e.answer ?? ''), 600), tool: null })
+    await flush($, mem)
+  } else { mem.status.state = 'working'; mem.dirty = true }
+}
+
+async function onTool($: any, mem: Mem, e: any, done: boolean) {
+  if (!mem.status) return
+  const now = await $.clock.now()
+  const id = String(e.tool_use_id ?? '')
+  if (done) mem.flying.delete(id)
+  else mem.flying.set(id, { name: String(e.tool), since: now, detail: core.oneLine(String(e.command ?? e.description ?? e.file_path ?? ''), 120) })
+  mem.status.activeAt = now
+  mem.status.tool = mem.flying.values().next().value ?? null
+  mem.dirty = true
+}
+
+export const register: Register = (on) => {
+  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, gates: { mtime: -1, list: [] } }
+
+  on('session.start', async ($: any, e: any, next: any) => {
+    const r = await next(e)
+    $.clock.every(core.TICK_MS, () => { void tick($, mem).catch(() => {}) })
+    return r
+  })
+
+  on('turn.start', async ($: any, e: any, next: any) => {
+    try { await onTurn($, mem, e, false) } catch {}
+    return next(e)
+  })
+
+  on('turn.complete', async ($: any, e: any, next: any) => {
+    try { await onTurn($, mem, e, true) } catch {}
+    return next(e)
+  })
+
+  on('tool.call', async ($: any, e: any, next: any) => {
+    let ev = e
+    try {
+      if (e.tool === 'Bash') {
+        const command = String(e.command ?? '')
+        const cli = core.rewriteCli(command, $.plugin.root, mem.sid || await $.session.id())
+        if (cli) ev = { ...e, command: cli }
+        else { const why = await gate($, mem, command); if (why) return { deny: why } }
+      }
+      await onTool($, mem, e, false)
+    } catch {}
+    try { return await next(ev) } finally { try { await onTool($, mem, e, true) } catch {} }
+  }).catch(($: any, e: any, next: any) => next(e))
+
+  on('session.receive', async ($: any, e: any, next: any) => {
+    try {
+      const ids = mem.status ? core.steerIds(String(e.text ?? '')) : []
+      if (mem.status && ids.length) { mem.status.steers = [...new Set([...mem.status.steers, ...ids])].slice(-50); await flush($, mem) }
+    } catch {}
+    return next(e)
+  }).catch(($: any, e: any, next: any) => next(e))
+
+  on('session.compact', async ($: any, e: any, next: any) => {
+    const r = await next(e)
+    try { if (!r?.skip) await board($, mem, true) } catch {}
+    return r
+  }).catch(($: any, e: any, next: any) => next(e))
+}

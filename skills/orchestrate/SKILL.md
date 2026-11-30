@@ -23,7 +23,9 @@ agents; let the user correct it in one line.
 
 Choose the fewest roles. The host sets instance count from task size and time.
 Parallel programmers need independent slices (separate dirs, no shared files),
-one [role card](references/role-card.md), and one write boundary each. Do not
+one [role card](references/role-card.md), and one write boundary each. A live
+resource (a production table, a shared sheet, a deployed service) is a write
+boundary too: one owner, and a dry-run diff before each live write. Do not
 launch until outputs, writes, dependencies, and checks are clear.
 
 ## Launch through use-agents
@@ -45,6 +47,10 @@ subagent you pick yourself: each listed agent already has its tools and MCP.
   2 rounds per integrated diff; see [review.md](references/review.md).
 - Launch and wait with use-agents `scripts/launch-agent.sh` and
   `scripts/wait-result.sh`, never a hand-written marker loop.
+- In Claude Code, run the Bash command `fleet help` first. A printed guide
+  means the fleet mod is loaded: open a run for the Claude agents, put the
+  facts every agent must hold on its board, and gate each live resource to its
+  owner. `command not found` means no mod: pass facts on each card instead.
 - A read-only preflight proves any state a card relies on.
 - The host runs each completion check and the final integrated check.
 - An action that a permission prompt, hook or classifier blocked goes back to

@@ -106,6 +106,22 @@ most 25,000 characters) and skill names with descriptions are
 sent, redacted and size-bounded; tool output and paths are not. Each prompt waits at most `timeoutMs` (default 3000, capped at 8000).
 Manual: `mods/jev/README.md`.
 
+## Optional Mod: `mods/fleet`
+
+Claude Code only, and a separate install from dev-kit. The runtime behind
+`chief-of-staff` and `orchestrate`: members of a run report their state to
+files, the supervisor is woken by one prompt per batch of changes, steers reach
+a worker inside its running turn, a shared board of facts is injected into
+every worker, and gate rules in the board deny matching Bash commands.
+
+```
+/plugin install dev-kit-fleet@vito-agents
+```
+
+Needs function hooks enabled, like `mods/jev`. Without the Mod the two skills
+fall back to `wait-result.sh` and `herdr agent prompt`.
+Manual: `mods/fleet/README.md`.
+
 ## Layout
 
 ```
@@ -114,6 +130,8 @@ Manual: `mods/jev/README.md`.
 skills/           # 14 active skills
 hooks/            # shared hook registration + scripts
 mods/jev/         # optional Claude-only Mod (marketplace entry `dev-kit-jev`)
+mods/fleet/       # optional Claude-only Mod (marketplace entry `dev-kit-fleet`)
+mods/types/       # engine types shared by the Mods
 archive/          # retired skills + subagents (not auto-discovered)
 ```
 

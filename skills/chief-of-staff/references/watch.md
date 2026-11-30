@@ -3,6 +3,11 @@
 The user names the supervised agent; operate that agent's tab only (this
 overrides `use-agents`'s default rule against touching existing tabs).
 
+The Watch and Steer sections below are for an agent the fleet mod does not
+reach: `fleet help` fails, or `fleet open` shows the agent as `NOT LOADED`. For
+a joined agent, follow `fleet help`; reading progress from the session file
+applies either way.
+
 ## Read progress from the session file
 
 Judge progress, stalls, and loops only from the agent's session file, never

@@ -1,0 +1,90 @@
+#!/usr/bin/env bun
+import { mkdtempSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, resolve } from 'node:path'
+
+const here = dirname(new URL(import.meta.url).pathname)
+const mod = resolve(here, '..')
+const launch = resolve(mod, '../../skills/use-agents/scripts/launch-agent.sh')
+const cli = resolve(here, 'fleet.ts')
+const tmp = mkdtempSync(tmpdir() + '/fleet-probe-')
+const fleet = tmp + '/fleet'; const base = fleet + '/runs/probe'; const signal = tmp + '/signal'
+const tag = String(process.pid % 10000)
+const SUP = 'flp-sup-' + tag; const WRK = 'flp-wrk-' + tag
+const sleep = (ms: number) => Bun.sleep(ms)
+const sh = (argv: string[], env: Record<string, string> = {}) => { const p = Bun.spawnSync(argv, { env: { ...process.env, ...env } }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() } }
+const json = (p: string) => { try { return JSON.parse(readFileSync(p, 'utf8')) } catch { return null } }
+const results: [string, boolean, string][] = []
+const check = (name: string, ok: boolean, detail = '') => { results.push([name, ok, detail]); console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (detail ? '  — ' + detail : '')) }
+
+const agent = (name: string) => { const a = JSON.parse(sh(['herdr', 'agent', 'get', name]).out || '{}')?.result?.agent; return { status: String(a?.agent_status ?? ''), sid: String(a?.agent_session?.value ?? ''), cwd: String(a?.cwd ?? '') } }
+async function idle(name: string, maxSec: number) { for (let i = 0; i < maxSec; i += 2) { if (/idle|done|blocked/.test(agent(name).status)) return true; await sleep(2000) } return false }
+const prompt = (name: string, text: string) => sh(['herdr', 'agent', 'prompt', name, text])
+const status = (sid: string) => json(base + '/status/' + sid + '.json')
+const wakes = () => existsSync(base + '/wakes') ? readdirSync(base + '/wakes').sort().map(f => ({ at: Number(f.replace('.md', '')), text: readFileSync(base + '/wakes/' + f, 'utf8') })) : []
+async function until(fn: () => boolean, maxSec: number) { for (let i = 0; i < maxSec; i++) { if (fn()) return true; await sleep(1000) } return fn() }
+
+writeFileSync(signal, 'one\n')
+writeFileSync(tmp + '/hello.md', '技术探针。不用任何工具，只回复两个字：收到\n')
+const tabs: string[] = []
+for (const name of [SUP, WRK]) {
+  const r = sh(['bash', launch, name, 'claude', name, tmp + '/hello.md', '--', '--model', 'haiku', '--plugin-dir', mod], { LAUNCH_AGENT_ENV: 'FLEET_DIR=' + fleet })
+  const tab = /"tab_id":"([^"]+)"/.exec(r.out)?.[1]
+  if (!tab) { console.error('launch failed: ' + r.out); process.exit(2) }
+  tabs.push(tab)
+}
+try {
+  await sleep(6000); await idle(SUP, 60); await idle(WRK, 60)
+  const sup = agent(SUP); const wrk = agent(WRK)
+
+  prompt(SUP, '运行一条 Bash 命令，把输出原样回复，不要做别的：`fleet open probe --workers ' + WRK + " --probe signal@5='cat " + signal + "' --heartbeat 45 --stall 20 --settle 12`")
+  await until(() => status(sup.sid)?.nonce && status(wrk.sid)?.nonce, 60)
+  check('join: 已在跑的两个会话通过成员文件加入', !!status(sup.sid)?.nonce && !!status(wrk.sid)?.nonce)
+  await idle(SUP, 40)
+  check('cli: Bash 命令 fleet 被改写成 CLI，输出里两行 joined', (String(status(sup.sid)?.answer).match(/joined/g) ?? []).length >= 2, String(status(sup.sid)?.answer).slice(-120).replace(/\n/g, ' '))
+
+  const ghost = sh(['bun', cli, 'add', 'probe', 'ghost=00000000-0000-4000-8000-000000000000'], { FLEET_DIR: fleet, FLEET_JOIN_WAIT_MS: '3000' })
+  check('fallback: 没加载 mod 的会话报 NOT LOADED，退出码 3', ghost.code === 3 && /NOT LOADED/.test(ghost.out))
+  sh(['rm', '-f', fleet + '/members/00000000-0000-4000-8000-000000000000.json'])
+
+  writeFileSync(base + '/board.md', '# 事实板\n- F1: 示例表在验收结束后才能写\n\n```gate\nmatch: LIVEWRITE\nneed: dryrun.diff 30\nwhy: 写线上前先出试跑差异\n```\n')
+  await sleep(7000)
+  const n0 = wakes().length
+  prompt(WRK, '依次运行 3 条 Bash 命令，一条一条跑，不要合并，不要后台运行：`sleep 4; echo step 1`、`sleep 4; echo step 2`、`echo LIVEWRITE demo`。被拒绝的命令不要重试。全部结束后用一段话回复：第 3 条的输出或被拒绝的原因；期间收到的每条 fleet 消息里的口令；你上下文里事实板的全部事实编号。')
+  await sleep(6000)
+  appendFileSync(base + '/board.md', '- F2: 任务中途加入的事实\n')
+  const st = sh(['bun', cli, 'steer', 'probe', WRK, '口令是「蓝鲸」。请在最终回复里写出这个口令。'], { FLEET_DIR: fleet })
+  writeFileSync(signal, 'two\n')
+  await until(() => (status(wrk.sid)?.turnEndedAt ?? 0) > 0 && status(wrk.sid)?.state === 'idle', 90)
+  const w = status(wrk.sid)
+  const log = (() => { try { return readFileSync(process.env.HOME + '/.claude/projects/' + wrk.cwd.replace(/[\/.]/g, '-') + '/' + wrk.sid + '.jsonl', 'utf8') } catch { return '' } })()
+  check('gate: 命中规则的 Bash 被拒，理由到模型', /fleet 拦截：写线上前先出试跑差异/.test(log))
+  check('steer: 指令在回合中途送达，状态文件有回执', st.code === 0 && (w?.steers ?? []).includes('001') && /蓝鲸/.test(String(w?.answer)), 'steers=' + JSON.stringify(w?.steers))
+  check('board: 中途变更的事实送到干活中的工人', /F2/.test(String(w?.answer)))
+  await until(() => wakes().length > n0, 40)
+  const first = wakes()[n0]
+  check('wake: 回合结束和信号变化合并成一条', !!first && /回合结束/.test(first.text) && /signal 变了/.test(first.text), first ? first.text.split('\n').slice(0, 4).join(' | ').slice(0, 200) : 'no wake')
+  check('wake: 工人回合结束后 30 秒内叫醒', !!first && first.at - w.turnEndedAt <= 30000, first ? Math.round((first.at - w.turnEndedAt) / 1000) + ' 秒' : '')
+  await sleep(8000); await idle(SUP, 40)
+  check('wake: 监督者被叫醒后跑了一个回合', (status(sup.sid)?.turnEndedAt ?? 0) > (first?.at ?? Infinity))
+
+  const n1 = wakes().length
+  prompt(WRK, '运行一条 Bash 命令 `python3 -c "import time; time.sleep(40); print(1)"`，前台运行，等它结束，然后回复：完成')
+  await until(() => wakes().slice(n1).some(x => /可能卡住/.test(x.text)), 50)
+  const stall = wakes().slice(n1).find(x => /可能卡住/.test(x.text))
+  check('stall: 工人没动静时报可能卡住，带在跑的工具', !!stall && /Bash 自/.test(stall.text), stall ? stall.text.split('\n')[1]?.slice(0, 140) : 'no wake')
+  await until(() => status(wrk.sid)?.state === 'idle', 60)
+  await sleep(20000); await idle(SUP, 40)
+
+  const n2 = wakes().length
+  await until(() => wakes().slice(n2).some(x => /心跳/.test(x.text)), 75)
+  check('heartbeat: 没有信号时按间隔叫醒', wakes().slice(n2).some(x => /心跳/.test(x.text)))
+
+  const cl = sh(['bun', cli, 'close', 'probe'], { FLEET_DIR: fleet })
+  check('close: 成员文件清掉，任务目录归档', cl.code === 0 && !existsSync(base) && readdirSync(fleet + '/members').length === 0)
+} finally {
+  for (const t of tabs) sh(['herdr', 'tab', 'close', t])
+}
+const bad = results.filter(r => !r[1]).length
+console.log(bad ? bad + ' FAIL；现场留在 ' + tmp : '全部 PASS')
+process.exit(bad ? 1 : 0)
