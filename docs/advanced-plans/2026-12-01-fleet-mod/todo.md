@@ -4,8 +4,8 @@
 - **Phase**: P3 — 技能、发布
 - **Status**: in_progress
 - **Branch**: worktree-advanced-plan-2026-12-01-fleet-mod
-- **Last done**: 第一轮复审的 3 个阻断项修完，测试全过
-- **Next**: 活体探针重跑 + 第二轮复审 → 合入 main 并推送
+- **Last done**: 第二轮复审 PASS；修复后活体探针 12 项全 PASS
+- **Next**: AGENTS.md 检查全过 → 合入 main 并推送
 - **In flight**: none
 - **Next command**: `HERDR_WORKSPACE_ID=<workspace> bash mods/fleet/scripts/live-probe.sh`
 - **Blockers**: none
@@ -32,7 +32,7 @@
 - [x] marketplace、AGENTS.md、README、版本 2.86.0、类型文件移到 `mods/types` 并刷新
 - [x] `mods/mod-docs.ts` 动态索引
 - [x] 独立复审第 1 轮（Opus）：FAIL，3 个阻断项 — 复合命令绕过拦截、没有 herdr 时 `open` 崩溃并留下半开的 run、带点的成员名收不到 steer。都已修并加测试。
-- [ ] 独立复审第 2 轮
+- [x] 独立复审第 2 轮：PASS。顺带指出的三处已修：监督者的 steer 后面串接的命令照常过拦截；`enter()` 并发时共用一次加入；run 名不能是 `.` 或 `..`。
 - [ ] AGENTS.md 检查全过后合入 main 并推送
 - **Verify**: AGENTS.md「检查」一节的全部命令 → **Result**: pending
 
@@ -42,3 +42,5 @@
 - `fleet close` 后 5 秒内结束回合的工人可能重新写出状态文件；同名 run 再开时会读到旧状态。
 - 发送失败的 steer 不自动重试，`fleet status` 会列出来。
 - 同一个会话开第二个 run 会离开第一个，只打印一行提示。
+- 热重载时如果旧模块的 `$.prompt.submit` 已排队又抛错，同一批变化可能唤醒两次（未验证）。
+- 非免确认模式下，加了 shell 函数前缀的 `fleet` 命令可能匹配不上已有的 `Bash(...)` 放行规则（未验证）。

@@ -21,7 +21,7 @@ const GUIDE = "fleet: runtime for supervising Claude Code agents. This guide pri
 const dir = fleetDir(process.env.HOME, process.env.FLEET_DIR, process.env.CCOBS_DIR)
 const die = (msg: string, code = 2): never => { console.error(msg); process.exit(code) }
 if (!cmd || cmd === 'help') { console.log(GUIDE); process.exit(0) }
-if (!run || !/^[\w.-]+$/.test(run)) die('usage: fleet open|add|steer|status|close <run> ...（run 只用字母、数字、点、下划线、连字符）')
+if (!run || !/^\w[\w.-]*$/.test(run)) die('usage: fleet open|add|steer|status|close <run> ...（run 以字母或数字开头，只用字母、数字、点、下划线、连字符）')
 const base = runDir(dir, run!)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const WAIT_MS = Number(process.env.FLEET_JOIN_WAIT_MS ?? 25000)
