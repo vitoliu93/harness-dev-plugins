@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // ccobs ingest — incremental, idempotent sweep of agent observability data into obs.db.
-// Nine adapters: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi.
+// Ten adapters: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli.
 // Facts + pointers for every source; locally available Cursor transcript parts are retained,
 // with images reduced to size + sha256 (the bytes stay in the source file).
 // Safe to re-run any time. Not safe to delete the DB: observations and purged raw JSONL are gone for good.
@@ -1255,6 +1255,245 @@ function ingestPiFile(path: string, stmts: Stmts): number {
   return n
 }
 
+// ===================== adapter: antigravity-cli =====================
+
+// One SQLite per conversation; steps and gen_metadata rows are protobuf without a published schema.
+// Field numbers below are reverse-engineered from agy 2026-11 data.
+const AGY_ROOT = join(homedir(), ".gemini", "antigravity-cli")
+const AGY_STATE_VERSION = "agy1"
+
+type Pb = Map<number, any[]>
+
+function pbDecode(buf: Uint8Array): Pb {
+  const m: Pb = new Map()
+  let p = 0
+  const varint = () => {
+    let r = 0, s = 1
+    for (;;) {
+      const b = buf[p++]
+      if (b === undefined) throw new Error("pb: truncated varint")
+      r += (b & 0x7f) * s
+      s *= 128
+      if (!(b & 0x80)) return r
+    }
+  }
+  while (p < buf.length) {
+    const key = varint()
+    const f = Math.floor(key / 8), w = key & 7
+    let v: any
+    if (w === 0) v = varint()
+    else if (w === 1) { v = buf.subarray(p, p + 8); p += 8 }
+    else if (w === 5) { v = buf.subarray(p, p + 4); p += 4 }
+    else if (w === 2) { const l = varint(); v = buf.subarray(p, p + l); p += l }
+    else throw new Error(`pb: wire type ${w}`)
+    if (f === 0 || p > buf.length) throw new Error("pb: bad field")
+    const list = m.get(f)
+    if (list) list.push(v)
+    else m.set(f, [v])
+  }
+  return m
+}
+
+const pbMsg = (m: Pb | null, f: number): Pb | null => {
+  const v = m?.get(f)?.[0]
+  return v instanceof Uint8Array ? pbDecode(v) : null
+}
+const pbStr = (m: Pb | null, f: number): string | null => {
+  const v = m?.get(f)?.[0]
+  return v instanceof Uint8Array && v.length ? new TextDecoder().decode(v) : null
+}
+const pbNum = (m: Pb | null, f: number): number | null => {
+  const v = m?.get(f)?.[0]
+  return typeof v === "number" ? v : null
+}
+function pbPacked(b: Uint8Array | undefined): number[] {
+  if (!b) return []
+  const out: number[] = []
+  let p = 0
+  while (p < b.length) {
+    let r = 0, s = 1
+    for (;;) { const x = b[p++]; r += (x & 0x7f) * s; s *= 128; if (!(x & 0x80)) break }
+    out.push(r)
+  }
+  return out
+}
+// google.protobuf.Timestamp {1: seconds, 2: nanos}
+function pbTime(t: Pb | null): string | null {
+  const sec = pbNum(t, 1)
+  return sec ? isoTimestamp(sec * 1000 + Math.floor((pbNum(t, 2) ?? 0) / 1e6)) : null
+}
+// First readable string in a nested message: error_details carries the message several levels down.
+function pbFirstText(buf: Uint8Array, depth = 0): string | null {
+  let m: Pb
+  try { m = pbDecode(buf) } catch { return null }
+  for (const vs of m.values()) {
+    for (const v of vs) {
+      if (!(v instanceof Uint8Array) || !v.length) continue
+      const nested = depth < 4 ? pbFirstText(v, depth + 1) : null
+      if (nested) return nested
+      const s = new TextDecoder("utf-8", { fatal: false }).decode(v)
+      if (s.length >= 8 && !/[\x00-\x08\x0e-\x1f\ufffd]/.test(s)) return s
+    }
+  }
+  return null
+}
+
+function openReadonly(path: string, probe: string): Database | null {
+  // Same fallback as cursor-agent: a WAL db without -shm needs immutable=1.
+  for (const make of [
+    () => new Database(path, { readonly: true }),
+    () => new Database(`file:${path}?immutable=1`, { readonly: true }),
+  ]) {
+    try { const d = make(); d.prepare(probe).get(); return d } catch {}
+  }
+  return null
+}
+
+type AgySummary = { cwd: string | null; parent: string | null; agent: string | null }
+let agySummaries: Map<string, AgySummary> | null = null
+function agySummary(sid: string): AgySummary | undefined {
+  if (agySummaries === null) {
+    agySummaries = new Map()
+    const db = openReadonly(join(AGY_ROOT, "conversation_summaries.db"), "SELECT count(*) FROM conversation_summaries")
+    if (db) {
+      try {
+        for (const r of db.query("SELECT conversation_id, workspace_uris, parent_conversation_id, agent_name FROM conversation_summaries").all() as any[]) {
+          let cwd: string | null = null
+          try {
+            const uri = JSON.parse(r.workspace_uris)?.[0]
+            if (typeof uri === "string" && uri.startsWith("file://")) cwd = decodeURIComponent(new URL(uri).pathname)
+          } catch {}
+          agySummaries.set(r.conversation_id, { cwd, parent: r.parent_conversation_id || null, agent: r.agent_name || null })
+        }
+      } finally { db.close() }
+    }
+  }
+  return agySummaries.get(sid)
+}
+
+const antigravity: Adapter = {
+  name: "antigravity-cli",
+  discover() { return scanGlob(join(AGY_ROOT, "conversations"), "*.db") },
+  ingest(stmts: Stmts) {
+    let total = 0
+    for (const path of this._files) {
+      try { total += ingestAgyConversation(path, stmts) } catch (e) {
+        console.error(`ccobs: antigravity-cli skipped ${basename(path)}: ${(e as Error).message}`)
+      }
+    }
+    total += ingestAgyHistory(stmts)
+    return total
+  },
+  _files: [] as string[],
+}
+
+function ingestAgyConversation(path: string, stmts: Stmts): number {
+  const sid = basename(path, ".db")
+  // Live sessions write to -wal first; the main file mtime lags behind.
+  let updated = statSync(path).mtimeMs
+  try { updated = Math.max(updated, statSync(`${path}-wal`).mtimeMs) } catch {}
+  updated = Math.floor(updated)
+  const statePath = `${path}#${AGY_STATE_VERSION}`
+  const row = stmts.getState.get(statePath) as { offset: number } | null
+  if (updated <= (row?.offset ?? 0)) return 0
+
+  const db = openReadonly(path, "SELECT count(*) FROM steps")
+  if (!db) return 0
+
+  const turns: any[][] = [], tools: any[][] = [], toolErrs: any[][] = []
+  const stepTs = new Map<number, string>()
+  let startedAt: string | null = null, endedAt: string | null = null
+  let cwd: string | null = null
+  try {
+    for (const r of db.query("SELECT idx, status, metadata, error_details FROM steps WHERE step_format = 0 ORDER BY idx").all() as any[]) {
+      if (!r.metadata) continue
+      const md = pbDecode(new Uint8Array(r.metadata))
+      const ts = pbTime(pbMsg(md, 1))
+      if (ts) {
+        stepTs.set(r.idx, ts)
+        if (!startedAt || ts < startedAt) startedAt = ts
+        if (!endedAt || ts > endedAt) endedAt = ts
+      }
+      // metadata.4 = tool call {1: id, 2: name, 3: args JSON}
+      const call = pbMsg(md, 4)
+      const name = pbStr(call, 2)
+      if (!name) continue
+      const id = `agy-${sid}-${pbStr(call, 1) ?? `step${r.idx}`}`
+      tools.push([id, sid, ts, name, null, null, null, null])
+      // status 7 = failed (permission denied, edit target missing); 6 = cancelled, not an error
+      if (r.status === 7 || r.error_details?.length) {
+        const snippet = r.error_details ? pbFirstText(new Uint8Array(r.error_details)) : null
+        toolErrs.push([snippet?.slice(0, 300) ?? null, id])
+      }
+    }
+
+    // gen_metadata = one row per model call: {1: {4: usage, 19: model}, 2: packed step idx}
+    // usage: 2 = uncached input, 3 = output (thinking 9 + text 10), 5 = cache read, 7 = response id
+    for (const r of db.query("SELECT idx, data FROM gen_metadata ORDER BY idx").all() as any[]) {
+      if (!r.data) continue
+      const gm = pbDecode(new Uint8Array(r.data))
+      const gen = pbMsg(gm, 1)
+      const usage = pbMsg(gen, 4)
+      if (!usage) continue
+      const rid = pbStr(usage, 7)
+      if (!rid && pbNum(usage, 3) === null) continue // failed generation with an empty usage block
+      const steps = pbPacked(gm.get(2)?.[0])
+      turns.push([
+        `agy-${sid}-${rid ?? `gen${r.idx}`}`, sid, stepTs.get(steps[0]) ?? null, pbStr(gen, 19),
+        pbNum(usage, 2), pbNum(usage, 3), pbNum(usage, 5), null, null,
+      ])
+    }
+  } finally {
+    db.close()
+  }
+  if (!stepTs.size && !turns.length) return 0
+
+  for (const t of turns) stmts.turn.run(...t)
+  for (const t of tools) stmts.tool.run(...t)
+  for (const t of toolErrs) stmts.toolErr.run(...t)
+
+  const meta = agySummary(sid)
+  cwd = meta?.cwd ?? null
+  const parent = meta?.parent ?? null
+  stmts.session.run(sid, parent ? "subagent" : "main", parent, parent ? meta?.agent ?? null : null,
+    encodeProject(cwd), cwd, null, null, startedAt, endedAt, path, "antigravity-cli")
+  stmts.putState.run(statePath, updated)
+  return turns.length + tools.length
+}
+
+// history.jsonl holds typed prompts; slash commands carry conversationId once a conversation exists.
+function ingestAgyHistory(stmts: Stmts): number {
+  const path = join(AGY_ROOT, "history.jsonl")
+  if (!existsSync(path)) return 0
+  const row = stmts.getState.get(path) as { offset: number } | null
+  let offset = row?.offset ?? 0
+  const { size } = statSync(path)
+  if (size < offset) offset = 0
+  if (size === offset) return 0
+
+  const fd = openSync(path, "r")
+  const chunk = Buffer.allocUnsafe(size - offset)
+  const bytesRead = readSync(fd, chunk, 0, size - offset, offset)
+  closeSync(fd)
+  const data = chunk.subarray(0, bytesRead)
+
+  let pos = 0, n = 0
+  while (pos < data.length) {
+    const nl = data.indexOf(10, pos)
+    if (nl === -1) break
+    const line = data.toString("utf8", pos, nl)
+    pos = nl + 1
+    let o: any
+    try { o = JSON.parse(line) } catch { continue }
+    const cmd = typeof o.display === "string" ? /^\/([\w:/-]+)/.exec(o.display)?.[1] : null
+    if (!cmd || !o.conversationId) continue
+    stmts.slash.run(`agy-${o.conversationId}-slash-${o.timestamp}`, o.conversationId, isoTimestamp(o.timestamp), cmd)
+    n++
+  }
+  stmts.putState.run(path, offset + pos)
+  return n
+}
+
 // ===================== adapter type + registry =====================
 
 type Adapter = {
@@ -1264,7 +1503,7 @@ type Adapter = {
   _files: string[]
 }
 
-const ADAPTERS: Adapter[] = [claudeCode, codex, droid, grok, opencode, cursorIde, cursorAgent, kimiCode, pi]
+const ADAPTERS: Adapter[] = [claudeCode, codex, droid, grok, opencode, cursorIde, cursorAgent, kimiCode, pi, antigravity]
 
 // ===================== main =====================
 

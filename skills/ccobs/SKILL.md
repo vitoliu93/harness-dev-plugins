@@ -47,7 +47,7 @@ Detail for all three: [pipelines.md](references/pipelines.md).
 
 ## Read on demand
 
-- [data-model.md](references/data-model.md) — source/model, eight adapters
+- [data-model.md](references/data-model.md) — source/model, ten adapters
 - [operations.md](references/operations.md) — install, ingest flags, layout
 - [pipelines.md](references/pipelines.md) — rules digest, todo ledger, autopilot
 - [queries.md](references/queries.md) — views, Cursor SQL
