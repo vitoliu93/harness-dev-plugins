@@ -3,12 +3,12 @@
 ## Source vs model
 
 Harness and engine are orthogonal: `sessions.source` is the tool; `turns.model` is the engine per turn.
-dscode/arkcode sessions stay `source='claude-code'`; filter by model.
+A shell alias records under the harness it wraps. Older dscode runs went through Claude Code (`source='claude-code'`); dscode now wraps pi (`source='pi'`). To count one engine, filter by model across all sources.
 
 ```sql
 WHERE s.source='claude-code' AND t.model LIKE 'claude-%'
 SELECT * FROM v_tool_overview;
-WHERE t.model LIKE 'deepseek%'
+WHERE t.model LIKE 'deepseek%'   -- any source
 ```
 
 ## Eleven adapters
