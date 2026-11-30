@@ -1,44 +1,44 @@
 # Todo: fleet mod
 
 ## Current State  ← update this constantly; it is the resume cursor
-- **Phase**: P1 — 加入、状态、唤醒、向下指令
+- **Phase**: P3 — 技能、发布
 - **Status**: in_progress
 - **Branch**: worktree-advanced-plan-2026-12-01-fleet-mod
-- **Last done**: P0 三项实测全过
-- **Next**: 写 `mods/fleet/hooks/core.ts` 和单测
+- **Last done**: 第一轮复审的 3 个阻断项修完，测试全过
+- **Next**: 活体探针重跑 + 第二轮复审 → 合入 main 并推送
 - **In flight**: none
-- **Next command**: n/a
+- **Next command**: `HERDR_WORKSPACE_ID=<workspace> bash mods/fleet/scripts/live-probe.sh`
 - **Blockers**: none
 
 ## Phases
 
-### P0 — 实测三个未验证的调用  [done]
-- [x] 成员文件加入已在跑的会话（无环境变量）
-- [x] `$.session.append` 注入事实板，含压缩后
-- [x] `tool.call` 能否拦到脚本里嵌套的 Bash
-- **Acceptance**: 三项各有 PASS/FAIL 结论和日志
-- **Verify**: 探针 mod + herdr 起真实会话 → **Result**: PASS（2026-12-01，Claude Code 2.1.332）
-  - 加入：会话启动 40 秒后写成员文件，5 秒定时器下一拍加入并写回执。
-  - 注入：`$.session.append({message:{type:'user',content:[{type:'text',text}]}})` 落成 `plugin_note`，随下一条用户消息送达（`sentAs: beside`）。加入、变更、压缩后三次，模型都答出最新事实。会话空闲时注入的内容要等下一个回合才送达。
-  - 压缩：`session.compact` 里 `await next(e)` 之后注入，压缩后仍在。变更和压缩相邻时会送两份相同内容，正式实现要去重。
-  - 嵌套拦截：`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` 的 Fable 会话在 REPL 脚本里跑 `$`，`tool.call` 以 `Bash` 名触发（`tool_use_id` 以 `repl_` 开头），`{deny}` 生效，脚本拿到 `exitCode 1` 和理由。不带匹配器的 hook 收不到 `REPL` 本身。
+### P0 — 实测未验证的调用  [done]
+- **Result**: PASS（2026-12-01，Claude Code 2.1.332）
+  - 加入：会话启动 40 秒后写成员文件，定时器下一拍加入并写回执。
+  - 注入：`$.session.append({message:{type:'user',content:[{type:'text',text}]}})` 落成 `plugin_note`。空闲会话等下一条消息送达；干活中的会话在下一步工具结果后送达（实测第 2 步之后）。压缩后在 `session.compact` 的 `next(e)` 之后注入，仍在。
+  - 嵌套拦截：`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` 的会话在 REPL 脚本里跑 `$`，`tool.call` 以 `Bash` 名触发，`{deny}` 生效。不带匹配器的钩子收不到 `REPL` 本身。
+  - 回合事件：mod 自己的 `$.prompt.submit` 在空闲时立即起回合；监督者在回合中时排队到回合结束，promise 到新回合开始才返回。`turn.start` / `turn.complete` 对三种来源（用户、mod、跨会话消息）都触发。
+  - 热重载：改文件几秒内重载，旧定时器停掉不翻倍，模块变量清空。
+  - 命令改写：`next({...e, command})` 生效，`$.plugin.root` 是 mod 目录。
 
-### P1 — 加入、状态、唤醒、向下指令  [todo]
-- [ ] `hooks/core.ts` + 单测
-- [ ] `hooks/register.ts`
-- [ ] `scripts/fleet.ts`（open / add / close）
-- **Acceptance**: 双会话探针里加入、唤醒合并、指令回执都 PASS
-- **Verify**: `bun test mods/fleet`、`claude plugin validate --strict mods/fleet`、`bunx tsc -p mods/fleet/tsconfig.json`、`scripts/live-probe.sh` → **Result**: pending
+### P1 — 加入、状态、唤醒、向下指令  [done]
+### P2 — 事实板和拦截  [done]
+- **Verify**: `claude plugin test mods/fleet` → 29 pass；`bun test tests/fleet-cli.test.ts` → 4 pass；`claude plugin validate --strict mods/fleet` → passed；`bunx tsc -p mods/fleet/tsconfig.json` → 无输出。
+- **Verify**: `bash mods/fleet/scripts/live-probe.sh` → 12 项全 PASS（加入、CLI、未加载回退、拦截、steer 回执、事实板中途送达、合并唤醒、30 秒内叫醒、监督者起回合、卡住、心跳、关闭）。
+- **Verify**: 真实小任务验收 — 新开一个 Sonnet 监督会话，只给它改后的 chief-of-staff 技能和一个任务。它自己跑了 `fleet help`、`fleet open acc --workers acc-wrk --ref …:main`，没有用哨兵脚本；工人提交后收到一条唤醒（回合结束 + main 变了），核实 git log 和测试后 `fleet close`。
 
-### P2 — 事实板和拦截  [todo]
-- [ ] 事实板注入三个时点
-- [ ] `gate` 规则解析和执行
-- **Acceptance**: 探针里板变更后工人答得出新事实；命中规则的命令被拒
-- **Verify**: 同 P1 → **Result**: pending
-
-### P3 — 技能、发布  [todo]
-- [ ] chief-of-staff、orchestrate 技能文字
-- [ ] marketplace、AGENTS.md、版本位置、jev 类型刷新
-- [ ] 独立复审（Opus）
-- **Acceptance**: AGENTS.md 检查全过；复审 PASS
+### P3 — 技能、发布  [in_progress]
+- [x] chief-of-staff、orchestrate 技能文字
+- [x] marketplace、AGENTS.md、README、版本 2.86.0、类型文件移到 `mods/types` 并刷新
+- [x] `mods/mod-docs.ts` 动态索引
+- [x] 独立复审第 1 轮（Opus）：FAIL，3 个阻断项 — 复合命令绕过拦截、没有 herdr 时 `open` 崩溃并留下半开的 run、带点的成员名收不到 steer。都已修并加测试。
+- [ ] 独立复审第 2 轮
+- [ ] AGENTS.md 检查全过后合入 main 并推送
 - **Verify**: AGENTS.md「检查」一节的全部命令 → **Result**: pending
+
+## 复审留下的非阻断项（未修）
+- `register.ts` 里 `$` 和事件是 `any`，tsc 查不出字段名。
+- 事实板变更和压缩紧挨着时，工人会收到两份相同的事实板。
+- `fleet close` 后 5 秒内结束回合的工人可能重新写出状态文件；同名 run 再开时会读到旧状态。
+- 发送失败的 steer 不自动重试，`fleet status` 会列出来。
+- 同一个会话开第二个 run 会离开第一个，只打印一行提示。

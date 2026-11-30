@@ -44,6 +44,7 @@ async function board($: any, mem: Mem, force: boolean) {
 
 async function gate($: any, mem: Mem, command: string): Promise<string | null> {
   if (!mem.member) return null
+  if (mem.member.role === 'sup' && /^\s*fleet\s+steer\s/.test(command)) return null
   const base = core.runDir(mem.dir, mem.member.run)
   const file = base + '/board.md'
   if (!(await $.fs.exists(file))) return null
@@ -117,12 +118,28 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   if (mem.busy || mem.submitting) return
   if (!d.heartbeat && now - mem.pendingSince < run.settleSec * 1000) return
   mem.submitting = true
+  mem.pendingSince = 0
+  void wake($, mem, base, core.digest(run, mem.dir, d.events), cursor, { ...d.next, wokeAt: now })
+}
+
+async function wake($: any, mem: Mem, base: string, text: string, prev: core.Cursor, next: core.Cursor) {
   try {
-    const text = core.digest(run, mem.dir, d.events)
-    await $.fs.write(base + '/wakes/' + now + '.md', text)
-    await $.fs.write(base + '/cursor.json', JSON.stringify({ ...d.next, wokeAt: now }))
+    await $.fs.write(base + '/cursor.json', JSON.stringify(next))
+    await $.fs.write(base + '/wakes/' + next.wokeAt + '.md', text)
     await $.prompt.submit({ text })
-  } finally { mem.submitting = false; mem.pendingSince = 0 }
+  } catch {
+    try { await $.fs.write(base + '/cursor.json', JSON.stringify(prev)) } catch {}
+  } finally { mem.submitting = false }
+}
+
+async function enter($: any, mem: Mem): Promise<core.Member | null> {
+  if (!mem.dir) mem.dir = core.fleetDir(await $.env.get('HOME'), await $.env.get('FLEET_DIR'), await $.env.get('CCOBS_DIR'))
+  mem.sid = await $.session.id()
+  const m = await readJson<core.Member>($, core.memberFile(mem.dir, mem.sid))
+  if (!m || !m.run) { mem.member = null; mem.status = null; return null }
+  if (!mem.member || !mem.status || mem.member.run !== m.run) await join($, mem, m)
+  else if (mem.status.nonce !== m.nonce) { mem.member = m; Object.assign(mem.status, { nonce: m.nonce, name: m.name, role: m.role }); mem.dirty = true }
+  return m
 }
 
 async function tick($: any, mem: Mem) {
@@ -130,13 +147,9 @@ async function tick($: any, mem: Mem) {
   mem.ticking = true
   try {
     mem.ticks++
-    if (!mem.dir) mem.dir = core.fleetDir(await $.env.get('HOME'), await $.env.get('FLEET_DIR'), await $.env.get('CCOBS_DIR'))
-    mem.sid = await $.session.id()
     if (!mem.member && mem.ticks % 2 === 0) return
-    const m = await readJson<core.Member>($, core.memberFile(mem.dir, mem.sid))
-    if (!m || !m.run) { mem.member = null; mem.status = null; return }
-    if (!mem.member || !mem.status || mem.member.run !== m.run) await join($, mem, m)
-    else if (mem.status.nonce !== m.nonce) { mem.member = m; mem.status.nonce = m.nonce; mem.status.name = m.name; mem.dirty = true }
+    const m = await enter($, mem)
+    if (!m) return
     await board($, mem, false)
     if (mem.dirty) await flush($, mem)
     if (m.role === 'sup') { const all = await statuses($, mem, m.run); await steers($, mem, all); await watch($, mem, all) }
@@ -146,6 +159,7 @@ async function tick($: any, mem: Mem) {
 async function onTurn($: any, mem: Mem, e: any, end: boolean) {
   if (e.agentId) return
   mem.busy = !end
+  if (!mem.status) await enter($, mem)
   if (!mem.status) return
   const now = await $.clock.now()
   mem.status.activeAt = now
@@ -173,6 +187,7 @@ export const register: Register = (on) => {
   on('session.start', async ($: any, e: any, next: any) => {
     const r = await next(e)
     $.clock.every(core.TICK_MS, () => { void tick($, mem).catch(() => {}) })
+    try { await enter($, mem) } catch {}
     return r
   })
 
@@ -191,9 +206,10 @@ export const register: Register = (on) => {
     try {
       if (e.tool === 'Bash') {
         const command = String(e.command ?? '')
+        const why = await gate($, mem, command)
+        if (why) return { deny: why }
         const cli = core.rewriteCli(command, $.plugin.root, mem.sid || await $.session.id())
         if (cli) ev = { ...e, command: cli }
-        else { const why = await gate($, mem, command); if (why) return { deny: why } }
       }
       await onTool($, mem, e, false)
     } catch {}
@@ -210,7 +226,7 @@ export const register: Register = (on) => {
 
   on('session.compact', async ($: any, e: any, next: any) => {
     const r = await next(e)
-    try { if (!r?.skip) await board($, mem, true) } catch {}
+    try { if (!r?.skip && e.trigger !== 'precompute' && !e.agentId) await board($, mem, true) } catch {}
     return r
   }).catch(($: any, e: any, next: any) => next(e))
 }

@@ -45,12 +45,12 @@ subagent you pick yourself: each listed agent already has its tools and MCP.
 - Runtime-changing delivery always gets a reviewer. No PASS, no delivery.
 - PASS invalidation is tiered (host edits included) and re-review is capped at
   2 rounds per integrated diff; see [review.md](references/review.md).
-- Launch and wait with use-agents `scripts/launch-agent.sh` and
-  `scripts/wait-result.sh`, never a hand-written marker loop.
-- In Claude Code, run the Bash command `fleet help` first. A printed guide
-  means the fleet mod is loaded: open a run for the Claude agents, put the
-  facts every agent must hold on its board, and gate each live resource to its
-  owner. `command not found` means no mod: pass facts on each card instead.
+- Launch with use-agents `scripts/launch-agent.sh`. In Claude Code, run the
+  Bash command `fleet help` first. A printed guide means the fleet mod is
+  loaded: open a run for the Claude agents, put the facts every agent must
+  hold on its board, and gate each live resource to its owner.
+- Wait with `scripts/wait-result.sh` for an agent that is not in a fleet run,
+  never a hand-written marker loop; without the mod, pass facts on each card.
 - A read-only preflight proves any state a card relies on.
 - The host runs each completion check and the final integrated check.
 - An action that a permission prompt, hook or classifier blocked goes back to

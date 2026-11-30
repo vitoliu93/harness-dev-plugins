@@ -44,10 +44,9 @@ export function newStatus(sid: string, m: Member, now: number, busy: boolean): S
 }
 
 export function rewriteCli(command: string, root: string, sid: string): string | null {
-  const m = /^\s*fleet(?:\s+([\s\S]*))?$/.exec(command)
-  if (!m) return null
+  if (!/(^|[;&|(\n]\s*)fleet(\s|$)/.test(command)) return null
   const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'"
-  return 'FLEET_SELF=' + q(sid) + ' bun ' + q(root + '/scripts/fleet.ts') + ' ' + (m[1] ?? '')
+  return 'fleet() { FLEET_SELF=' + q(sid) + ' bun ' + q(root + '/scripts/fleet.ts') + ' "$@"; }; ' + command
 }
 
 export function parseGates(board: string): { gates: Gate[]; errors: string[] } {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * fleet CLI. Inside a Claude session that loaded the fleet mod, run it as the Bash command `fleet <args>`:
- * the mod rewrites that to this script and passes the caller's session id in FLEET_SELF.
+ * the mod defines `fleet` as a shell function that runs this script with the caller's session id in FLEET_SELF.
  *   fleet open <run> [--workers a,b=<sid>] [--ref <repo>[:<ref>]] [--probe <name>[@<sec>]=<shell>]... [--heartbeat 900] [--stall 600] [--settle 20]
  *     --ref watches a git ref every 15 s; --probe runs a shell command (every 30 s unless @<sec>) and a change in its stdout is a signal.
  *   fleet add <run> <name|name=sid>...
@@ -9,7 +9,8 @@
  *   fleet status <run>
  *   fleet close <run>
  *   fleet help
- * Exit 0 ok; 2 usage; 3 a member did not join (its session has no fleet mod).
+ * Exit 0 ok; 2 usage or a name that cannot be resolved (nothing is written); 3 a member did not join
+ * (its session has no fleet mod), or status found an invalid gate rule.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { fleetDir, hms, memberFile, parse, parseGates, runDir, statusFile, steerOf, type Member, type Run, type Status } from '../hooks/core.ts'
@@ -25,30 +26,43 @@ const base = runDir(dir, run!)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const WAIT_MS = Number(process.env.FLEET_JOIN_WAIT_MS ?? 25000)
 
-function flags(args: string[]) {
-  const pos: string[] = []; const opt: Record<string, string[]> = {}
+function flags(args: string[], known: string[]) {
+  const opt: Record<string, string[]> = {}
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!
-    if (a.startsWith('--')) (opt[a.slice(2)] ??= []).push(args[++i] ?? '')
-    else pos.push(a)
+    if (!a.startsWith('--') || !known.includes(a.slice(2))) die('不认识的参数：' + a + '。可用：' + known.map(k => '--' + k).join(' '))
+    ;(opt[a.slice(2)] ??= []).push(args[++i] ?? '')
   }
-  return { pos, opt }
+  return opt
 }
 
+const NAME = /^[\w-]+$/
 function resolve(spec: string): { name: string; sid: string } | string {
   const eq = spec.indexOf('=')
-  if (eq > 0) { const sid = spec.slice(eq + 1); return UUID.test(sid) ? { name: spec.slice(0, eq), sid } : spec + '：等号后面不是会话 id' }
-  if (UUID.test(spec)) return { name: spec.slice(0, 8), sid: spec }
-  const p = Bun.spawnSync(['herdr', 'agent', 'get', spec])
-  const a = parse<any>(p.stdout.toString())?.result?.agent
+  const name = eq > 0 ? spec.slice(0, eq) : UUID.test(spec) ? spec.slice(0, 8) : spec
+  if (!NAME.test(name) || name === 'all') return spec + '：成员名只用字母、数字、下划线、连字符，且不能叫 all'
+  if (eq > 0) { const sid = spec.slice(eq + 1); return UUID.test(sid) ? { name, sid } : spec + '：等号后面不是会话 id' }
+  if (UUID.test(spec)) return { name, sid: spec }
+  let out = ''
+  try { out = Bun.spawnSync(['herdr', 'agent', 'get', spec]).stdout.toString() } catch { return spec + '：这台机器上没有 herdr。改用 <名字>=<会话 id>' }
+  const a = parse<any>(out)?.result?.agent
   if (!a) return spec + '：herdr 里没有这个 agent'
   if (a.agent !== 'claude' || !a.agent_session?.value) return spec + '：不是 Claude 会话，fleet mod 管不到。对它用 wait-result.sh 和 herdr agent prompt'
   return { name: spec, sid: String(a.agent_session.value) }
 }
 
+function resolveAll(specs: string[]): { name: string; sid: string }[] {
+  const got = specs.map(resolve)
+  const bad = got.filter((g): g is string => typeof g === 'string')
+  if (bad.length) die(bad.join('\n') + '\n没有写入任何文件。')
+  return got as { name: string; sid: string }[]
+}
+
 function enroll(role: Member['role'], who: { name: string; sid: string }): string {
   const nonce = Math.random().toString(36).slice(2, 10)
   mkdirSync(dir + '/members', { recursive: true })
+  const was = parse<Member>(read(memberFile(dir, who.sid)))
+  if (was && was.run !== run) console.log(who.name + ' 原来在 run ' + was.run + '，现在转到 ' + run)
   writeFileSync(memberFile(dir, who.sid), JSON.stringify({ run, role, name: who.name, nonce } satisfies Member))
   return nonce
 }
@@ -73,11 +87,13 @@ const needRun = () => parse<Run>(read(base + '/run.json')) ?? die('没有这个 
 
 if (cmd === 'open') {
   const self = process.env.FLEET_SELF || die('没有 FLEET_SELF：要在加载了 fleet mod 的 Claude 会话里，用 Bash 命令 `fleet open ...` 运行')
-  const { opt } = flags(rest)
+  const opt = flags(rest, ['workers', 'ref', 'probe', 'heartbeat', 'stall', 'settle'])
+  const workers = resolveAll((opt.workers ?? []).flatMap(w => w.split(',')).filter(Boolean))
   const probes: Run['probes'] = []
   for (const r of opt.ref ?? []) {
     const i = r.lastIndexOf(':'); const repo = i > 0 ? r.slice(0, i) : r; const ref = i > 0 ? r.slice(i + 1) : 'origin/main'
-    probes.push({ name: ref, argv: ['git', '-C', repo, 'rev-parse', '--short', ref], everySec: 15 })
+    const many = (opt.ref ?? []).length > 1
+    probes.push({ name: many ? repo.replace(/\/+$/, '').split('/').pop() + ' ' + ref : ref, argv: ['git', '-C', repo, 'rev-parse', '--short', ref], everySec: 15 })
   }
   for (const p of opt.probe ?? []) {
     const m = /^([^=@]+)(?:@(\d+))?=([\s\S]+)$/.exec(p) ?? die('--probe 的写法是 <名字>[@<秒>]=<shell 命令>')
@@ -89,25 +105,16 @@ if (cmd === 'open') {
   writeFileSync(base + '/run.json', JSON.stringify(cfg, null, 2))
   if (!existsSync(base + '/board.md')) writeFileSync(base + '/board.md', '# 事实板：' + run + '\n\n')
   const want = [{ name: 'supervisor', sid: self, role: 'sup', nonce: enroll('sup', { name: 'supervisor', sid: self }) }]
-  const bad: string[] = []
-  for (const spec of (opt.workers ?? []).flatMap(w => w.split(',')).filter(Boolean)) {
-    const r = resolve(spec)
-    if (typeof r === 'string') bad.push(r); else want.push({ ...r, role: 'worker', nonce: enroll('worker', r) })
-  }
+  for (const w of workers) want.push({ ...w, role: 'worker', nonce: enroll('worker', w) })
   console.log('run: ' + run + '\ndir: ' + base + '\nboard: ' + base + '/board.md')
-  const ok = await acks(want)
-  for (const b of bad) console.log(b)
-  process.exit(ok && !bad.length ? 0 : 3)
+  process.exit(await acks(want) ? 0 : 3)
 }
 
 if (cmd === 'add') {
   needRun()
-  const want: { name: string; sid: string; role: string; nonce: string }[] = []; const bad: string[] = []
-  for (const spec of rest) { const r = resolve(spec); if (typeof r === 'string') bad.push(r); else want.push({ ...r, role: 'worker', nonce: enroll('worker', r) }) }
-  if (!want.length && !bad.length) die('usage: fleet add <run> <name|name=sid>...')
-  const ok = await acks(want)
-  for (const b of bad) console.log(b)
-  process.exit(ok && !bad.length ? 0 : 3)
+  if (!rest.length) die('usage: fleet add <run> <name|name=sid>...')
+  const want = resolveAll(rest).map(w => ({ ...w, role: 'worker', nonce: enroll('worker', w) }))
+  process.exit(await acks(want) ? 0 : 3)
 }
 
 if (cmd === 'steer') {
@@ -136,6 +143,8 @@ if (cmd === 'status') {
   }
   const steerFiles = existsSync(base + '/steer') ? readdirSync(base + '/steer') : []
   const unsent = steerFiles.filter(f => steerOf(f) && !steerFiles.includes(f + '.sent'))
+  const failed = steerFiles.filter(f => f.endsWith('.sent')).filter(f => { const r = parse<{ results: { isDelivered: boolean }[] }>(read(base + '/steer/' + f))?.results ?? []; return !r.length || r.some(x => !x.isDelivered) })
+  if (failed.length) console.log('没送到的 steer：' + failed.map(f => f.replace('.md.sent', '')).join(',') + '（重发一条，或改用 herdr agent prompt）')
   console.log('心跳 ' + cfg.heartbeatSec + ' 秒，卡住阈值 ' + cfg.stallSec + ' 秒，信号：' + (cfg.probes.map(p => p.name).join('、') || '无'))
   console.log('拦截规则 ' + gates.length + ' 条' + (errors.length ? '，无效 ' + errors.length + ' 条：' + errors.join('；') : '') + (unsent.length ? '；未发出的 steer：' + unsent.join(',') : ''))
   process.exit(errors.length ? 3 : 0)
@@ -146,7 +155,10 @@ if (cmd === 'close') {
   const md = dir + '/members'
   for (const f of existsSync(md) ? readdirSync(md) : []) if (parse<Member>(read(md + '/' + f))?.run === run) rmSync(md + '/' + f)
   mkdirSync(dir + '/closed', { recursive: true })
-  const to = dir + '/closed/' + run + '-' + new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)
+  const steerFiles = existsSync(base + '/steer') ? readdirSync(base + '/steer') : []
+  const unsent = steerFiles.filter(f => steerOf(f) && !steerFiles.includes(f + '.sent'))
+  if (unsent.length) console.log('关闭时还有没发出的 steer：' + unsent.join(','))
+  const to = dir + '/closed/' + run + '-' + new Date().toISOString().replace(/[:.]/g, '')
   renameSync(base, to)
   console.log('closed: ' + to)
   process.exit(0)

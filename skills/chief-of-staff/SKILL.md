@@ -16,8 +16,8 @@ blockers, and keep delivery converging. Never write application code or touch
 its worktree.
 
 Load `use-agents` and read [watch.md](references/watch.md) before the first
-watch or steer. Before you launch a second agent, load `orchestrate`: its
-write-boundary and review rules apply to every agent you start.
+watch or steer. If the work needs more agents and you launch them, load
+`orchestrate` first: its write-boundary and review rules apply to them.
 
 ## Verify primary evidence
 
