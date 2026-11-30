@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // ccobs ingest — incremental, idempotent sweep of agent observability data into obs.db.
-// Ten adapters: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli.
+// Eleven adapters: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli,
+// deepseek-harness.
 // Facts + pointers for every source; locally available Cursor transcript parts are retained,
 // with images reduced to size + sha256 (the bytes stay in the source file).
 // Safe to re-run any time. Not safe to delete the DB: observations and purged raw JSONL are gone for good.
@@ -1494,6 +1495,102 @@ function ingestAgyHistory(stmts: Stmts): number {
   return n
 }
 
+// ===================== adapter: deepseek-harness =====================
+
+// ~/.dsh/sessions/<enc-cwd>/session-<uuid>/session[.vN].jsonl.zstd — one zstd file per session,
+// rewritten in place, so the watermark is the file mtime and each change re-reads the whole file.
+const DSH_ROOT = join(homedir(), ".dsh", "sessions")
+
+const deepseekHarness: Adapter = {
+  name: "deepseek-harness",
+  discover() { return scanGlob(DSH_ROOT, "*/*/session*.jsonl.zstd") },
+  ingest(stmts: Stmts) {
+    let total = 0
+    for (const path of this._files) {
+      try { total += ingestDshFile(path, stmts) } catch (e) {
+        console.error(`ccobs: deepseek-harness skipped ${path}: ${(e as Error).message}`)
+      }
+    }
+    return total
+  },
+  _files: [] as string[],
+}
+
+function ingestDshFile(path: string, stmts: Stmts): number {
+  const updated = Math.floor(statSync(path).mtimeMs)
+  const row = stmts.getState.get(path) as { offset: number } | null
+  if (updated <= (row?.offset ?? 0)) return 0
+
+  // A file caught mid-write fails to decompress; the watermark stays and the next run retries.
+  const text = new TextDecoder().decode(Bun.zstdDecompressSync(readFileSync(path)))
+
+  let sid = basename(dirname(path))
+  let kind = "main", parent: string | null = null, subagentType: string | null = null, cwd: string | null = null
+  let startedAt: string | null = null, endedAt: string | null = null
+  const turns: any[][] = [], tools: any[][] = [], toolErrs: any[][] = []
+  let n = 0
+  for (const line of text.split("\n")) {
+    if (!line) continue
+    let o: any
+    try { o = JSON.parse(line) } catch { continue }
+    n++
+    const ts = isoTimestamp(o.time ?? o.time0 ?? o.createdAt)
+    if (ts) {
+      if (!startedAt || ts < startedAt) startedAt = ts
+      if (!endedAt || ts > endedAt) endedAt = ts
+    }
+    const d = o.data ?? {}
+    if (o.type === "session") {
+      if (o.id) sid = o.id
+      cwd = o.cwd ?? null
+      if (o.origin === "subagent" || o.parentSession) {
+        kind = "subagent"
+        parent = o.parentSession ?? null
+        subagentType = o.agentPreset ?? null
+      }
+    } else if (o.type === "assistant/message") {
+      const m = d.message ?? {}
+      const u = d.usage
+      if (!u) continue
+      const src = m.source ?? {}
+      turns.push([
+        `dsh-${sid}-${m.id ?? o.seq}`, sid, ts, src.model ?? null,
+        u.inputTokens ?? null, u.outputTokens ?? null, u.cacheReadTokens ?? null, u.cacheWriteTokens ?? null,
+        src.replayState?.response?.stopReason ?? null,
+      ])
+    } else if (o.type === "tool/call") {
+      let a: any = {}
+      try { a = JSON.parse(d.arguments ?? "{}") } catch {}
+      const name = d.name === "skill" ? "Skill" : d.name === "subagent" ? "Agent" : d.name ?? null
+      tools.push([
+        `dsh-${sid}-${d.callId ?? o.seq}`, sid, ts, name,
+        name === "Skill" ? (a.name ?? null) : null,
+        null,
+        name === "Agent" ? (a.model ?? null) : null,
+        a.run_in_background ? 1 : 0,
+      ])
+    } else if (o.type === "tool/result") {
+      // v4 puts isError on the message; v1 nests it in a tool-result content block
+      const m = d.message ?? {}
+      const block = Array.isArray(m.content) ? m.content.find((c: any) => c?.type === "tool-result") : null
+      const isError = m.isError ?? block?.isError
+      if (!isError) continue
+      const id = m.toolCallId ?? block?.toolCallId ?? m.source?.callId
+      const parts = (block?.content ?? m.content ?? []) as any[]
+      const snippet = parts.filter(c => c?.type === "text").map(c => c.text).join(" ")
+      toolErrs.push([snippet ? snippet.slice(0, 300) : null, `dsh-${sid}-${id}`])
+    }
+  }
+
+  for (const t of turns) stmts.turn.run(...t)
+  for (const t of tools) stmts.tool.run(...t)
+  for (const t of toolErrs) stmts.toolErr.run(...t)
+  stmts.session.run(sid, kind, parent, subagentType, encodeProject(cwd), cwd, null, null,
+    startedAt, endedAt, path, "deepseek-harness")
+  stmts.putState.run(path, updated)
+  return n
+}
+
 // ===================== adapter type + registry =====================
 
 type Adapter = {
@@ -1503,7 +1600,7 @@ type Adapter = {
   _files: string[]
 }
 
-const ADAPTERS: Adapter[] = [claudeCode, codex, droid, grok, opencode, cursorIde, cursorAgent, kimiCode, pi, antigravity]
+const ADAPTERS: Adapter[] = [claudeCode, codex, droid, grok, opencode, cursorIde, cursorAgent, kimiCode, pi, antigravity, deepseekHarness]
 
 // ===================== main =====================
 

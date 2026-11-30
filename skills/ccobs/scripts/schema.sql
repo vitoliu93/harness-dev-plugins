@@ -1,7 +1,8 @@
 -- ccobs schema — derived index over agent observability JSONL/SQLite.
 -- Facts + pointers for every source; locally available Cursor message parts are also retained.
 -- Images keep only size + sha256. Do not drop the DB: observations and purged raw JSONL cannot be re-ingested.
--- Sources: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli.
+-- Sources: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli,
+-- deepseek-harness.
 
 PRAGMA journal_mode = WAL;
 
