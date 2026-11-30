@@ -6,6 +6,7 @@
     {"text": "show me how to start an agent with pi-codex", "family": "launch_en"},
     {"text": "我的 agent 配置放在哪里", "family": "definition"},
     {"text": "查一下 fable 有哪些模型渠道", "family": "carrier"},
+    {"text": "用 antigravity-cli 启动 hydrogen", "family": "carrier"},
     {"text": "cursor-agent 的模型名怎么传", "family": "carrier"},
     {"text": "quota reset time 保存在哪里", "family": "quota"},
     {"text": "agent definition 是哪个文件", "family": "definition_en"},

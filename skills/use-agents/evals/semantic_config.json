@@ -10,7 +10,7 @@
     },
     "carrier": {
       "weight": 0.65,
-      "phrases": ["model route", "claude code", "pi-codex", "cursor-agent", "provider/model", "模型渠道", "quota reset"]
+      "phrases": ["model route", "claude code", "pi-codex", "cursor-agent", "antigravity-cli", "provider/model", "模型渠道", "quota reset"]
     }
   },
   "negative_concepts": {

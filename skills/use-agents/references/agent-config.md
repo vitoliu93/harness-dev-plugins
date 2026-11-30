@@ -66,6 +66,7 @@ run beats the field.
 | pi | `--thinking <level>`: off, minimal, low, medium, high, xhigh, max |
 | claude | `--effort <level>` |
 | cursor-agent | part of the model ID; leave the field empty |
+| agy | part of the model ID; leave the field empty |
 | codex | model config; leave the field empty |
 
 ## Read order

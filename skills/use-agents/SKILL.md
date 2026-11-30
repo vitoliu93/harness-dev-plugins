@@ -27,12 +27,13 @@ its own new tab so the user can inspect and take over its context. Follow
 tab open for the caller. If Herdr is unavailable, stop with the error; do not
 silently switch transports.
 
-Only when the user chooses a non-Herdr transport, use the selected carrier
-sheet:
+Check the selected carrier for model IDs and native flags. Use its direct
+command only when the caller chooses a non-Herdr transport:
 
 - [Claude Code](references/claude-code.md)
 - [pi](references/pi.md)
 - [cursor-agent](references/cursor-agent.md)
+- [Antigravity CLI](references/antigravity-cli.md)
 
 Agent definition locations: [agent-definitions.md](references/agent-definitions.md).
 Quota state: [quota.md](references/quota.md).
