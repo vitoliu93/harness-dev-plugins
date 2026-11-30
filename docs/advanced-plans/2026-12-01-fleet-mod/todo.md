@@ -1,23 +1,27 @@
 # Todo: fleet mod
 
 ## Current State  ← update this constantly; it is the resume cursor
-- **Phase**: P0 — 实测三个未验证的调用
+- **Phase**: P1 — 加入、状态、唤醒、向下指令
 - **Status**: in_progress
 - **Branch**: worktree-advanced-plan-2026-12-01-fleet-mod
-- **Last done**: 立项，worktree 建好
-- **Next**: 写 P0 探针 mod 并跑
+- **Last done**: P0 三项实测全过
+- **Next**: 写 `mods/fleet/hooks/core.ts` 和单测
 - **In flight**: none
 - **Next command**: n/a
 - **Blockers**: none
 
 ## Phases
 
-### P0 — 实测三个未验证的调用  [in_progress]
-- [ ] 成员文件加入已在跑的会话（无环境变量）
-- [ ] `$.session.append` 注入事实板，含压缩后
-- [ ] `tool.call` 能否拦到脚本里嵌套的 Bash
+### P0 — 实测三个未验证的调用  [done]
+- [x] 成员文件加入已在跑的会话（无环境变量）
+- [x] `$.session.append` 注入事实板，含压缩后
+- [x] `tool.call` 能否拦到脚本里嵌套的 Bash
 - **Acceptance**: 三项各有 PASS/FAIL 结论和日志
-- **Verify**: 探针 mod + herdr 起真实会话 → **Result**: pending
+- **Verify**: 探针 mod + herdr 起真实会话 → **Result**: PASS（2026-12-01，Claude Code 2.1.332）
+  - 加入：会话启动 40 秒后写成员文件，5 秒定时器下一拍加入并写回执。
+  - 注入：`$.session.append({message:{type:'user',content:[{type:'text',text}]}})` 落成 `plugin_note`，随下一条用户消息送达（`sentAs: beside`）。加入、变更、压缩后三次，模型都答出最新事实。会话空闲时注入的内容要等下一个回合才送达。
+  - 压缩：`session.compact` 里 `await next(e)` 之后注入，压缩后仍在。变更和压缩相邻时会送两份相同内容，正式实现要去重。
+  - 嵌套拦截：`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` 的 Fable 会话在 REPL 脚本里跑 `$`，`tool.call` 以 `Bash` 名触发（`tool_use_id` 以 `repl_` 开头），`{deny}` 生效，脚本拿到 `exitCode 1` 和理由。不带匹配器的 hook 收不到 `REPL` 本身。
 
 ### P1 — 加入、状态、唤醒、向下指令  [todo]
 - [ ] `hooks/core.ts` + 单测
