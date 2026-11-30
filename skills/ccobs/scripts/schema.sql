@@ -1,7 +1,7 @@
 -- ccobs schema — derived index over agent observability JSONL/SQLite.
 -- Facts + pointers for every source; locally available Cursor message parts are also retained.
 -- Images keep only size + sha256. Do not drop the DB: observations and purged raw JSONL cannot be re-ingested.
--- Seven sources: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent.
+-- Sources: claude-code, codex, droid, grok, opencode, cursor-ide, cursor-agent, kimi-code, pi, antigravity-cli.
 
 PRAGMA journal_mode = WAL;
 
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   started_at    TEXT,                    -- ISO8601, min event ts
   ended_at      TEXT,                    -- ISO8601, max event ts
   file_path     TEXT NOT NULL,           -- pointer back to raw source
-  source        TEXT NOT NULL DEFAULT 'claude-code'   -- one of claude-code|codex|droid|grok|opencode|cursor-ide|cursor-agent
+  source        TEXT NOT NULL DEFAULT 'claude-code'   -- see the Sources line at the top
 );
 
 -- one row per assistant message (deduped by message_id; streaming emits
