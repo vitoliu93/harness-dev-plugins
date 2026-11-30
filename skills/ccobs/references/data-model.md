@@ -11,7 +11,7 @@ SELECT * FROM v_tool_overview;
 WHERE t.model LIKE 'deepseek%'
 ```
 
-## Ten adapters
+## Eleven adapters
 
 | source | raw location | increment | tokens | body detail | skill/subagent |
 |---|---|---|---|---|---|
@@ -25,5 +25,6 @@ WHERE t.model LIKE 'deepseek%'
 | kimi-code | `~/.kimi-code/sessions/.../wire.jsonl` | byte offset | usage.record | no | Skill/Agent |
 | pi | `~/.pi/agent/sessions/<cwd-slug>/*.jsonl` | byte offset | per turn | no | no |
 | antigravity-cli | `~/.gemini/antigravity-cli/conversations/*.db` | db/wal mtime | gen_metadata | no | SlashCommand (history.jsonl) |
+| deepseek-harness | `~/.dsh/sessions/<enc-cwd>/session-*/session*.jsonl.zstd` | file mtime | per turn | no | skill→Skill, subagent→Agent |
 
 `project` = CC dir encoding of cwd; hooks are claude-code only.
