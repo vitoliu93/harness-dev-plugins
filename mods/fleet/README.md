@@ -20,7 +20,9 @@ member session, the Mod:
   settle window (20 s) arrive as one prompt; a wake waits for the supervisor's
   own turn to end;
 - **steers down**: sends a steer file to a worker as a cross-session message,
-  which reaches it inside its running turn, and records the receipt;
+  which reaches it inside its running turn, and records the receipt. A steer
+  that is not delivered is sent again, three times in all, then reported in a
+  wake;
 - **shares facts**: injects the run's board file into each worker when it
   joins, when the board changes, and after a compaction;
 - **gates writes**: denies a member's Bash command that matches a gate rule in
@@ -63,7 +65,7 @@ Each file has one writer.
 | `runs/<run>/status/<session id>.json` — state, last answer, tool in flight, steer receipts | that session's Mod |
 | `runs/<run>/cursor.json` — what the supervisor was already told | the supervisor's Mod |
 | `runs/<run>/wakes/<ms>.md` — each wake prompt as sent | the supervisor's Mod |
-| `runs/<run>/steer/<id>.<target>.md`, `.sent` | `fleet.ts`; the Mod marks it sent |
+| `runs/<run>/steer/<id>.<target>.md`, `.try`, `.sent` | `fleet.ts`; the Mod records tries and marks it sent |
 | `runs/<run>/board.md` — shared facts and gate rules | the supervisor |
 
 State lives in files, not in module variables: a hot reload restarts the module

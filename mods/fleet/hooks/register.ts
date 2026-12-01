@@ -5,7 +5,7 @@ type Mem = {
   dir: string; sid: string; ticks: number; ticking: boolean
   member: core.Member | null; status: core.Status | null; dirty: boolean
   busy: boolean; flying: Map<string, core.Flying>
-  pendingSince: number; submitting: boolean; probeOut: Record<string, string>
+  pendingSince: number; submitting: boolean; probeOut: Record<string, string>; probing: Set<string>; compacting: boolean
   gates: { mtime: number; list: core.Gate[] }
   entering: Promise<core.Member | null> | null
 }
@@ -33,6 +33,7 @@ async function join($: any, mem: Mem, m: core.Member) {
 async function board($: any, mem: Mem, force: boolean) {
   if (!mem.member || !mem.status) return
   if (mem.member.role !== 'worker' && !force) return
+  if (mem.compacting && !force) return
   const file = core.runDir(mem.dir, mem.member.run) + '/board.md'
   if (!(await $.fs.exists(file))) return
   const text = String(await $.fs.read(file))
@@ -77,23 +78,51 @@ async function statuses($: any, mem: Mem, run: string): Promise<core.Status[]> {
   return out
 }
 
+// A steer that is not delivered is tried again, STEER_TRIES times in all. "<file>.try" holds the tries so far;
+// "<file>.sent" is written once, when every target has it or the tries are used up.
 async function steers($: any, mem: Mem, all: core.Status[]) {
-  if (!mem.member) return
+  if (!mem.member || !mem.status) return
   const d = core.runDir(mem.dir, mem.member.run) + '/steer'
   if (!(await $.fs.exists(d))) return
   const names = new Set<string>((await $.fs.list(d)).map((f: any) => String(f.name)))
   const workers = all.filter(s => s.role === 'worker')
+  const now = await $.clock.now()
   for (const file of [...names].sort()) {
     const st = core.steerOf(file)
     if (!st || names.has(file + '.sent')) continue
-    const targets = st.target === 'all' ? workers : workers.filter(s => s.name === st.target)
+    const prev = names.has(file + '.try') ? await readJson<core.Sent>($, d + '/' + file + '.try') : null
+    if (prev && now - prev.at < core.STEER_GAP_MS) continue
+    const results = (prev?.results ?? []).filter(r => r.isDelivered)
+    const done = new Set(results.map(r => r.name))
+    const targets = (st.target === 'all' ? workers : workers.filter(s => s.name === st.target)).filter(t => !done.has(t.name))
     const text = core.steerNote(mem.member.run, st.id, String(await $.fs.read(d + '/' + file)))
-    const results: unknown[] = []
     for (const t of targets) {
-      try { const r = await $.session.send({ to: { sessionId: t.sid }, text }); results.push({ name: t.name, isDelivered: r?.isDelivered !== false }) }
+      try { const r = await $.session.send({ to: { sessionId: t.sid }, text }); results.push({ name: t.name, isDelivered: r?.isDelivered !== false, ...(r?.reason ? { error: String(r.reason).slice(0, 200) } : {}) }) }
       catch (err) { results.push({ name: t.name, isDelivered: false, error: String(err).slice(0, 200) }) }
     }
-    await $.fs.write(d + '/' + file + '.sent', JSON.stringify({ at: await $.clock.now(), results }))
+    const sent: core.Sent = { at: now, tries: (prev?.tries ?? 0) + 1, results }
+    const ok = results.length > 0 && results.every(r => r.isDelivered)
+    if (!ok && sent.tries < core.STEER_TRIES) { await $.fs.write(d + '/' + file + '.try', JSON.stringify(sent)); continue }
+    await $.fs.write(d + '/' + file + '.sent', JSON.stringify(sent))
+    if (ok) continue
+    const bad = results.filter(r => !r.isDelivered)
+    const tag = st.id + ' → ' + (bad.map(r => r.name).join('、') || st.target) + (bad[0]?.error ? '（' + core.oneLine(bad[0].error, 80) + '）' : bad.length ? '' : '（这个名字还没加入）')
+    if (!mem.status.lost?.includes(tag)) { mem.status.lost = [...(mem.status.lost ?? []), tag].slice(-20); mem.dirty = true }
+  }
+}
+
+// Runs beside the timer: a slow signal must not hold up steers, stall checks and wakes.
+async function probe($: any, mem: Mem, p: core.Probe) {
+  mem.probing.add(p.name)
+  let r: any = null; let err = ''
+  try { r = await $.process.run(p.argv, { timeoutMs: 8000 }) } catch (e) { err = String(e) } finally { mem.probing.delete(p.name) }
+  if (r?.exitCode === 0) {
+    mem.probeOut[p.name] = String(r.stdout).trim().slice(0, 4000)
+    if (mem.status?.down?.[p.name]) { delete mem.status.down[p.name]; mem.dirty = true }
+  } else if (mem.status) {
+    const down = (mem.status.down ??= {})
+    down[p.name] = { since: down[p.name]?.since ?? await $.clock.now(), err: core.oneLine(err || String(r?.stderr || r?.stdout || 'exit ' + r?.exitCode), 200) }
+    mem.dirty = true
   }
 }
 
@@ -104,17 +133,9 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   if (!run || run.sup !== mem.sid) return
   for (const p of run.probes ?? []) {
     const every = Math.max(1, Math.round((p.everySec * 1000) / core.TICK_MS))
+    if (mem.probing.has(p.name)) continue
     if ((mem.probeOut[p.name] !== undefined || mem.status?.down?.[p.name]) && mem.ticks % every !== 0) continue
-    let r: any = null; let err = ''
-    try { r = await $.process.run(p.argv, { timeoutMs: 8000 }) } catch (e) { err = String(e) }
-    if (r?.exitCode === 0) {
-      mem.probeOut[p.name] = String(r.stdout).trim().slice(0, 4000)
-      if (mem.status?.down?.[p.name]) { delete mem.status.down[p.name]; mem.dirty = true }
-    } else if (mem.status) {
-      const down = (mem.status.down ??= {})
-      down[p.name] = { since: down[p.name]?.since ?? await $.clock.now(), err: core.oneLine(err || String(r?.stderr || r?.stdout || 'exit ' + r?.exitCode), 200) }
-      mem.dirty = true
-    }
+    void probe($, mem, p).catch(() => {})
   }
   for (const n of Object.keys(mem.status?.down ?? {})) if (!(run.probes ?? []).some(p => p.name === n)) { delete mem.status!.down![n]; mem.dirty = true }
   const now = await $.clock.now()
@@ -199,7 +220,7 @@ async function onTool($: any, mem: Mem, e: any, done: boolean) {
 }
 
 export const register: Register = (on) => {
-  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, gates: { mtime: -1, list: [] }, entering: null }
+  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, probing: new Set(), compacting: false, gates: { mtime: -1, list: [] }, entering: null }
 
   on('session.start', async ($: any, e: any, next: any) => {
     const r = await next(e)
@@ -242,8 +263,11 @@ export const register: Register = (on) => {
   }).catch(($: any, e: any, next: any) => next(e))
 
   on('session.compact', async ($: any, e: any, next: any) => {
-    const r = await next(e)
-    try { if (!r?.skip && e.trigger !== 'precompute' && !e.agentId) await board($, mem, true) } catch {}
+    const mine = e.trigger !== 'precompute' && !e.agentId
+    if (mine) mem.compacting = true
+    let r: any
+    try { r = await next(e) } finally { if (mine) mem.compacting = false }
+    try { if (!r?.skip && mine) await board($, mem, true) } catch {}
     return r
   }).catch(($: any, e: any, next: any) => next(e))
 }

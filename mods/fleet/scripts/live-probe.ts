@@ -76,7 +76,8 @@ try {
   const w = status(wrk.sid)
   const log = (() => { try { return readFileSync(process.env.HOME + '/.claude/projects/' + wrk.cwd.replace(/[\/.]/g, '-') + '/' + wrk.sid + '.jsonl', 'utf8') } catch { return '' } })()
   check('gate: 命中规则的 Bash 被拒，理由到模型', /fleet 拦截：写线上前先出试跑差异/.test(log))
-  check('steer: 指令在回合中途送达，状态文件有回执', st.code === 0 && (w?.steers ?? []).includes('001') && /蓝鲸/.test(String(w?.answer)), 'steers=' + JSON.stringify(w?.steers))
+  const sent = json(base + '/steer/001.' + WRK + '.md.sent')
+  check('steer: 指令在回合中途送达，状态文件有回执，一次送到', st.code === 0 && (w?.steers ?? []).includes('001') && /蓝鲸/.test(String(w?.answer)) && sent?.tries === 1 && sent?.results?.[0]?.isDelivered === true, 'steers=' + JSON.stringify(w?.steers) + ' tries=' + sent?.tries)
   check('board: 中途变更的事实送到干活中的工人', /F2/.test(String(w?.answer)))
   await until(() => wakes().length > n0, 40)
   const first = wakes()[n0]
