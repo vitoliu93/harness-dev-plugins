@@ -27,6 +27,7 @@ async function join($: any, mem: Mem, m: core.Member) {
   mem.member = m
   mem.status = old ? { ...old, name: m.name, role: m.role, nonce: m.nonce, state: mem.busy ? 'working' : old.state } : core.newStatus(mem.sid, m, now, mem.busy)
   mem.gates = { mtime: -1, list: [] }
+  mem.probeOut = {}
   await flush($, mem)
 }
 
