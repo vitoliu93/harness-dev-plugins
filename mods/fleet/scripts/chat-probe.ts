@@ -13,7 +13,7 @@ async function list(kind: 'chat' | 'thread', id: string, size: number): Promise<
   const params = { container_id_type: kind, container_id: id, sort_type: 'ByCreateTimeDesc', page_size: String(size), with_sender_name: 'true' }
   let out = ''; let code: number | null = 1
   try {
-    const p = Bun.spawn([lark, 'api', 'GET', '/open-apis/im/v1/messages', '--as', 'user', '--params', JSON.stringify(params)], { stdout: 'pipe', stderr: 'pipe', timeout: 6000 })
+    const p = Bun.spawn([lark, 'api', 'GET', '/open-apis/im/v1/messages', '--as', 'user', '--params', JSON.stringify(params)], { stdout: 'pipe', stderr: 'pipe', timeout: 3500 })
     const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
     code = await p.exited; out = o || e
   } catch (e) { fail('运行不了 ' + lark + '：' + String(e)) }
