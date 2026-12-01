@@ -27,7 +27,7 @@ test('open writes the run and reports a member with no mod as NOT LOADED', () =>
   const r = run(['open', 'r', '--workers', 'w-alpha=' + WRK, '--ref', '/x/repo:main'])
   expect(r.code).toBe(3); expect(r.out).toContain('NOT LOADED')
   const cfg = JSON.parse(readFileSync(dir + '/runs/r/run.json', 'utf8'))
-  expect(cfg.sup).toBe(SUP); expect(cfg.probes[0].name).toBe('main')
+  expect(cfg.sup).toBe(SUP); expect(cfg.probes[0].name).toBe('main'); expect(cfg.stallSec).toBe(180)
   expect(readdirSync(dir + '/members').sort()).toEqual([SUP + '.json', WRK + '.json'])
 })
 
