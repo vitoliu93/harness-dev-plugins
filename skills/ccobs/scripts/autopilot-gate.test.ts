@@ -24,7 +24,7 @@ const spec = (over: Partial<Spec> = {}): Spec => ({ bundle: "b", repo: "r", goal
 test("baseline: a file that already fails does not count, one file per process", async () => {
   const { dir, cfg } = repo();
   expect([...await passingTests(dir, cfg)]).toEqual(["test/a.test.ts"]);
-});
+}, 30_000); // each nested `bun test` takes 1.5s+ under a huge TMPDIR, so bun's 5s default can kill it
 
 test("diff checks: path scope, risky paths, removed test lines, DDL", () => {
   const { dir, base, commit } = repo();
