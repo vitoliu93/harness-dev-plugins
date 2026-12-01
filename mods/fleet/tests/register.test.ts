@@ -188,6 +188,17 @@ describe('the supervisor', () => {
     await w.clock.advance(30_000)
     expect(w.json(R + '/status/' + SID + '.json').down).toEqual({})
   })
+  test('a turn that ends after the run is closed writes nothing back', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)
+    await w.clock.advance(15_000)
+    await ($ as any).turn.start({ text: 'close it', turnId: 't1' })
+    for (const k of [...w.files.keys()]) if (k.startsWith(R + '/') || k.startsWith(D + '/members/')) w.files.delete(k)
+    await ($ as any).turn.complete({ answer: '已关闭', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await w.clock.advance(30_000)
+    expect([...w.files.keys()].filter(k => k.startsWith(R + '/'))).toEqual([])
+    expect(w.out.submitted).toEqual([])
+  })
   test('holds the wake while its own turn runs', async ($, on) => {
     const w = world(on)
     await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)

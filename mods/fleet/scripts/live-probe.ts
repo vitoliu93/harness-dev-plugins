@@ -62,6 +62,7 @@ try {
   const cw = wakes().find(x => /新消息/.test(x.text))
   check('chat: 别人在群里和话题里的新消息叫醒监督者，带发送人和正文；本人发的不算', !!cw && /有 2 条新消息/.test(cw.text) && /yi：口令二/.test(cw.text) && /bing（话题 omt_a）：口令三/.test(cw.text) && !/本人发的|旧消息/.test(cw.text), cw ? cw.text.split('\n').slice(1, 4).join(' | ').slice(0, 200) : 'no wake')
   await sleep(8000); await idle(SUP, 40)
+  check('wake: 同一批变化只叫醒一次', wakes().filter(x => /新消息/.test(x.text)).length === 1, wakes().length + ' 条唤醒')
 
   writeFileSync(base + '/board.md', '# 事实板\n- F1: 示例表在验收结束后才能写\n\n```gate\nmatch: LIVEWRITE\nneed: dryrun.diff 30\nwhy: 写线上前先出试跑差异\n```\n')
   await sleep(7000)
@@ -97,7 +98,8 @@ try {
   check('heartbeat: 没有信号时按间隔叫醒', wakes().slice(n2).some(x => /心跳/.test(x.text)))
 
   const cl = sh(['bun', cli, 'close', 'probe'], { FLEET_DIR: fleet })
-  check('close: 成员文件清掉，任务目录归档', cl.code === 0 && !existsSync(base) && readdirSync(fleet + '/members').length === 0)
+  await sleep(12000)
+  check('close: 成员文件清掉，任务目录归档，之后没有文件被写回', cl.code === 0 && !existsSync(base) && readdirSync(fleet + '/members').length === 0)
 } finally {
   for (const t of tabs) sh(['herdr', 'tab', 'close', t])
 }
