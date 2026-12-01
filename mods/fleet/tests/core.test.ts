@@ -79,49 +79,79 @@ describe('diff', () => {
 })
 
 describe('chat feed', () => {
-  const chat: core.Run = { ...run, probes: [{ name: '群「示例群」', argv: ['x'], everySec: 15, feed: true }] }
-  const msg = (pos: number, who: string, text: string, over: Partial<core.ChatMsg> = {}): core.ChatMsg => ({ message_id: 'om_' + pos, message_position: String(pos), create_time: '2026-01-05 09:0' + (pos % 10), msg_type: 'text', deleted: false, content: text, sender: { id: 'ou_' + who, name: who }, ...over })
-  const at = (out: string, seen?: string) => core.diff(chat, [], { '群「示例群」': out }, { ...core.emptyCursor(1000), probes: seen === undefined ? {} : { '群「示例群」': seen } }, 2000)
-  test('lists messages from others under the newest position', () => {
-    const out = core.chatFeed([msg(7, 'me', '我发的'), msg(6, 'yi', '第二条\n换行'), msg(5, 'sys', '入群', { msg_type: 'system' }), msg(4, 'yi', '撤回的', { deleted: true }), msg(3, 'yi', '第一条')], 'ou_me')
-    expect(out).toBe('7\n6 om_6 09:06 yi：第二条 换行\n3 om_3 09:03 yi：第一条')
+  const G = '群「示例群」'; const T = 1_767_000_000_000
+  const chat: core.Run = { ...run, probes: [{ name: G, argv: ['x'], everySec: 15, feed: true }] }
+  const ms = (n: number) => T + n * 60_000
+  const raw = (n: number, who: string, text: string, over: Partial<core.ChatMsg> = {}): core.ChatMsg => ({ message_id: 'om_' + n, create_time: String(ms(n)), msg_type: 'text', deleted: false, body: { content: JSON.stringify({ text }) }, sender: { id: 'ou_' + who, sender_type: 'user', sender_name: who }, ...over })
+  const line = (n: number, who: string, text: string, thread = '') => ms(n) + ' om_' + n + ' ' + core.hms(ms(n)).slice(0, 5) + ' ' + who + (thread ? '（话题 ' + thread + '）' : '') + '：' + text
+  const feed = (floor: number, ...lines: string[]) => [String(floor), ...lines].join('\n')
+  const at = (out: string, seen?: string) => core.diff(chat, [], { [G]: out }, { ...core.emptyCursor(1000), probes: seen === undefined ? {} : { [G]: seen } }, 2000)
+
+  test('lists what other people sent, in the chat and in its threads', () => {
+    const main = [raw(7, 'me', '我发的'), raw(6, 'yi', '第二条\n换行', { thread_id: 'omt_a' }), raw(5, 'sys', '入群', { msg_type: 'system' }), raw(4, 'yi', '撤回的', { deleted: true }), raw(3, 'yi', '第一条')]
+    const replies = [raw(9, 'me', '我在话题里回的', { thread_id: 'omt_a' }), raw(8, 'bing', '话题里回的', { thread_id: 'omt_a' }), raw(6, 'yi', '第二条\n换行', { thread_id: 'omt_a' })]
+    expect(core.chatFeed(main, false, replies, 'ou_me')).toBe(feed(0, line(8, 'bing', '话题里回的', 'omt_a'), line(6, 'yi', '第二条 换行'), line(3, 'yi', '第一条')))
   })
-  test('an empty group is position 0; messages without a position cannot be ordered', () => {
-    expect(core.chatFeed([], 'ou_me')).toBe('0')
-    expect(core.chatFeed([{ message_id: 'om_x', content: 'x' }], 'ou_me')).toBe(null)
+  test('the floor is the oldest message read, or the last line when the feed is full', () => {
+    expect(core.chatFeed([raw(5, 'yi', 'b'), raw(2, 'me', 'a')], true, [], 'ou_me')!.split('\n')[0]).toBe(String(ms(2)))
+    const many = Array.from({ length: 30 }, (_, i) => raw(100 - i, 'yi', 'm' + i))
+    const full = core.chatFeed(many, true, [], 'ou_me')!.split('\n')
+    expect(full.length).toBe(core.FEED_MAX + 1); expect(full[0]).toBe(String(ms(100 - core.FEED_MAX + 1)))
   })
-  test('keeps at most FEED_MAX lines', () => {
-    const many = Array.from({ length: 30 }, (_, i) => msg(100 - i, 'yi', 'm' + i))
-    expect(core.chatFeed(many, 'ou_me')!.split('\n').length).toBe(core.FEED_MAX + 1)
+  test('an empty chat is a feed; a message without an id or a time is not', () => {
+    expect(core.chatFeed([], false, [], 'ou_me')).toBe('0')
+    expect(core.chatFeed([{ message_id: 'om_x' }], false, [], 'ou_me')).toBe(null)
+    expect(core.chatFeed([raw(1, 'yi', 'a')], false, [{ create_time: '5' }], 'ou_me')).toBe(null)
+  })
+  test('renders text, rich text and other kinds in one line', () => {
+    expect(core.chatText(raw(1, 'yi', '@_user_1 看一下', { mentions: [{ key: '@_user_1', name: '甲' }] }))).toBe('@甲 看一下')
+    const post = { title: '标题', content: [[{ tag: 'text', text: '第一段' }, { tag: 'at', user_name: '甲' }], [{ tag: 'img' }]] }
+    expect(core.chatText({ msg_type: 'post', body: { content: JSON.stringify(post) } })).toBe('标题 第一段 @甲 [图片]')
+    expect(core.chatText({ msg_type: 'image', body: { content: '{}' } })).toBe('[图片]')
+    expect(core.chatText({ msg_type: 'todo' })).toBe('[todo]')
+  })
+  test('reads the threads rooted in the newest messages, each once, up to the cap', () => {
+    expect(core.chatThreads([raw(3, 'yi', 'a', { thread_id: 'omt_b' }), raw(2, 'yi', 'b'), raw(1, 'yi', 'c', { thread_id: 'omt_b' })])).toEqual(['omt_b'])
+    expect(core.chatThreads(Array.from({ length: 20 }, (_, i) => raw(i, 'yi', 'x', { thread_id: 'omt_' + i }))).length).toBe(core.THREADS_MAX)
   })
   test('the first reading is the baseline', () => {
-    const a = at('6\n6 om_6 09:06 yi：旧消息')
-    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('6')
+    const out = feed(0, line(6, 'yi', '旧消息'))
+    const a = at(out)
+    expect(a.events).toEqual([]); expect(a.next.probes[G]).toBe(out)
   })
   test('a message from someone else is reported with its text, oldest first', () => {
-    const a = at('9\n9 om_9 09:09 yi：第三\n8 om_8 09:08 yi：第二\n6 om_6 09:06 yi：旧消息', '6')
+    const out = feed(0, line(9, 'yi', '第三'), line(8, 'yi', '第二'), line(6, 'yi', '旧消息'))
+    const a = at(out, feed(0, line(6, 'yi', '旧消息')))
     expect(a.events.length).toBe(1)
-    expect(a.events[0]).toContain('群「示例群」 有 2 条新消息')
+    expect(a.events[0]).toContain(G + ' 有 2 条新消息')
     expect(a.events[0]!.indexOf('第二')).toBeLessThan(a.events[0]!.indexOf('第三'))
     expect(a.events[0]).not.toContain('旧消息')
-    expect(a.next.probes['群「示例群」']).toBe('9')
+    expect(a.events[0]).toContain('om_9 ' + core.hms(ms(9)).slice(0, 5) + ' yi：第三')
+    expect(a.next.probes[G]).toBe(out)
   })
-  test('the user identity posting moves the mark without an event', () => {
-    const a = at('8\n6 om_6 09:06 yi：旧消息', '6')
-    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('8')
+  test('a reply in a thread is reported, also when it is older than the newest line', () => {
+    const a = at(feed(0, line(9, 'yi', '主群新消息'), line(7, 'bing', '话题里回的', 'omt_a'), line(6, 'yi', '旧消息')), feed(0, line(9, 'yi', '主群新消息'), line(6, 'yi', '旧消息')))
+    expect(a.events[0]).toContain('有 1 条新消息'); expect(a.events[0]).toContain('bing（话题 omt_a）：话题里回的')
   })
-  test('a recall or an edit is not a new message, and the mark never moves back', () => {
-    const recall = at('5\n5 om_5 09:05 yi：更早的', '6')
-    expect(recall.events).toEqual([]); expect(recall.next.probes['群「示例群」']).toBe('6')
-    expect(at('6\n6 om_6 09:06 yi：改过的字', '6').events).toEqual([])
+  test('the same feed, or only a new floor, is not an event', () => {
+    const old = feed(0, line(6, 'yi', '旧消息'))
+    expect(at(old, old).events).toEqual([])
+    expect(at(feed(ms(4), line(6, 'yi', '旧消息')), old).events).toEqual([])
   })
-  test('a full window says there may be more', () => {
-    const out = ['40', ...Array.from({ length: core.FEED_MAX }, (_, i) => (40 - i) + ' om_' + (40 - i) + ' 09:00 yi：m' + i)].join('\n')
-    expect(at(out, '6').events[0]).toContain(core.FEED_MAX + ' 条以上新消息')
+  test('an edit, or an old message that comes back into view after a recall, is not new', () => {
+    const old = feed(ms(3), line(6, 'yi', '第二'), line(3, 'yi', '第一'))
+    expect(at(feed(ms(3), line(6, 'yi', '改过的字'), line(3, 'yi', '第一')), old).events).toEqual([])
+    const recall = at(feed(ms(1), line(3, 'yi', '第一'), line(2, 'yi', '更早的')), old)
+    expect(recall.events).toEqual([])
+  })
+  test('a full feed of new lines says there may be more', () => {
+    const out = feed(ms(31), ...Array.from({ length: core.FEED_MAX }, (_, i) => line(40 - i, 'yi', 'm' + i)))
+    expect(at(out, feed(0, line(6, 'yi', '旧消息'))).events[0]).toContain(core.FEED_MAX + ' 条以上新消息')
   })
   test('output that is not a feed changes nothing', () => {
-    const a = at('not a feed', '6')
-    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('6')
+    const old = feed(0, line(6, 'yi', '旧消息'))
+    const a = at('lark-cli: token expired', old)
+    expect(a.events).toEqual([]); expect(a.next.probes[G]).toBe(old)
   })
 })
 

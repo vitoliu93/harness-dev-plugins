@@ -153,15 +153,15 @@ describe('the supervisor', () => {
   })
   test('a group message from someone else wakes with its text', async ($, on) => {
     const w = world(on)
-    w.out.probe = '5\n5 om_5 09:05 yi：旧消息'
+    w.out.probe = '0\n1000 om_5 09:05 yi：旧消息'
     await start($); member(w, SID, 'sup', 'supervisor'); worker(w)
     runFile(w, { probes: [{ name: '群「示例群」', argv: ['x'], everySec: 15, feed: true }] })
     await w.clock.advance(30_000)
     expect(w.out.submitted).toEqual([])
-    w.out.probe = '6\n5 om_5 09:05 yi：旧消息'
+    w.out.probe = '500\n1000 om_5 09:05 yi：旧消息'
     await w.clock.advance(60_000)
     expect(w.out.submitted).toEqual([])
-    w.out.probe = '7\n7 om_7 09:07 yi：新的一条\n5 om_5 09:05 yi：旧消息'
+    w.out.probe = '500\n2000 om_7 09:07 yi：新的一条\n1000 om_5 09:05 yi：旧消息'
     await w.clock.advance(45_000)
     expect(w.out.submitted.length).toBe(1)
     expect(w.out.submitted[0].text).toContain('群「示例群」 有 1 条新消息')
