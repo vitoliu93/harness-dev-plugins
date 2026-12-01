@@ -110,7 +110,8 @@ Manual: `mods/jev/README.md`.
 
 Claude Code only, and a separate install from dev-kit. The runtime behind
 `chief-of-staff` and `orchestrate`: members of a run report their state to
-files, the supervisor is woken by one prompt per batch of changes, steers reach
+files, the supervisor is woken by one prompt per batch of changes (a worker's
+turn end, a message in a watched Lark group, a git ref), steers reach
 a worker inside its running turn, a shared board of facts is injected into
 every worker, and gate rules in the board deny matching Bash commands.
 

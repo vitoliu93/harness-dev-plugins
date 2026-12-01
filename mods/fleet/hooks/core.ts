@@ -1,6 +1,7 @@
 export type Role = 'sup' | 'worker'
 export type Member = { run: string; role: Role; name: string; nonce: string }
-export type Probe = { name: string; argv: string[]; everySec: number }
+export type Probe = { name: string; argv: string[]; everySec: number; feed?: boolean }
+export type Down = { since: number; err: string }
 export type Run = { run: string; sup: string; heartbeatSec: number; stallSec: number; settleSec: number; probes: Probe[] }
 export type Flying = { name: string; since: number; detail: string }
 export type Status = {
@@ -11,12 +12,15 @@ export type Status = {
   tool: Flying | null
   board: string
   steers: string[]
+  down?: Record<string, Down>
 }
-export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number }
+export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number; down?: Record<string, number> }
 export type Gate = { match: RegExp; owner: string[]; need: { path: string; maxAgeMin: number } | null; why: string }
 
 export const TICK_MS = 5000
 export const BOARD_MAX = 8000
+export const FEED_MAX = 10
+export const DOWN_SEC = 120
 
 export function fleetDir(home: string | undefined, override: string | undefined, ccobs?: string): string {
   if (override) return override
@@ -94,7 +98,7 @@ export function steerIds(text: string): string[] {
 export function emptyCursor(now: number): Cursor { return { turns: {}, stalls: {}, probes: {}, wokeAt: now } }
 
 export function diff(run: Run, statuses: Status[], probeOut: Record<string, string>, cursor: Cursor, now: number): { events: string[]; next: Cursor; heartbeat: boolean } {
-  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt }
+  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}) }
   const events: string[] = []
   const workers = statuses.filter(s => s.role === 'worker')
   for (const s of workers) {
@@ -115,8 +119,25 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
     const out = probeOut[p.name]
     if (out === undefined) continue
     const old = cursor.probes[p.name]
+    if (p.feed) {
+      const rows = feedRows(out)
+      if (!rows.length) continue
+      const top = Math.max(...rows.map(r => r.key))
+      const seen = old !== undefined && Number.isFinite(Number(old)) ? Number(old) : top
+      const fresh = rows.filter(r => r.text && r.key > seen).sort((a, b) => a.key - b.key)
+      if (fresh.length) events.push(p.name + ' 有 ' + fresh.length + (fresh.length >= FEED_MAX ? ' 条以上' : ' 条') + '新消息：' + fresh.map(r => '\n  ' + r.text).join(''))
+      next.probes[p.name] = String(Math.max(seen, top))
+      continue
+    }
     if (old !== undefined && old !== out) events.push(p.name + ' 变了：' + oneLine(old, 80) + ' → ' + oneLine(out, 80))
     next.probes[p.name] = out
+  }
+  const down = statuses.find(s => s.sid === run.sup)?.down ?? {}
+  for (const p of run.probes) {
+    const d = down[p.name]
+    if (!d || now - d.since <= DOWN_SEC * 1000 || cursor.down?.[p.name] === d.since) continue
+    events.push(p.name + ' 读不到，已 ' + span(now - d.since) + '：' + oneLine(d.err, 160))
+    ;(next.down ??= {})[p.name] = d.since
   }
   if (events.length) return { events, next, heartbeat: false }
   const supEnd = statuses.find(s => s.sid === run.sup)?.turnEndedAt ?? 0
@@ -125,6 +146,21 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
     return { events: ['心跳：' + span(run.heartbeatSec * 1000) + '没有变化。', ...lines], next, heartbeat: true }
   }
   return { events, next, heartbeat: false }
+}
+
+// A feed line is "<increasing integer>[ <text>]". A line with text and an integer above every one seen is new.
+function feedRows(out: string): { key: number; text: string }[] {
+  return out.split('\n').map(l => /^(\d+)(?: (.*))?$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map(m => ({ key: Number(m[1]), text: m[2] ?? '' }))
+}
+
+export type ChatMsg = { message_id?: string; message_position?: string | number; create_time?: string; msg_type?: string; deleted?: boolean; content?: string; sender?: { id?: string; name?: string } }
+export function chatFeed(messages: ChatMsg[], self: string): string | null {
+  if (!messages.length) return '0'
+  const rows = messages.map(m => ({ m, pos: Number(m.message_position) })).filter(r => Number.isInteger(r.pos) && r.pos >= 0).sort((a, b) => b.pos - a.pos)
+  if (!rows.length) return null
+  const lines = rows.filter(r => !r.m.deleted && r.m.msg_type !== 'system' && r.m.sender?.id !== self).slice(0, FEED_MAX)
+    .map(r => r.pos + ' ' + (r.m.message_id ?? '') + ' ' + String(r.m.create_time ?? '').slice(-5) + ' ' + (r.m.sender?.name || '未知') + '：' + oneLine(String(r.m.content ?? ''), 160))
+  return [String(rows[0]!.pos), ...lines].join('\n')
 }
 
 export function sameCursor(a: Cursor, b: Cursor): boolean { return JSON.stringify(a) === JSON.stringify(b) }

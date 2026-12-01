@@ -78,6 +78,64 @@ describe('diff', () => {
   })
 })
 
+describe('chat feed', () => {
+  const chat: core.Run = { ...run, probes: [{ name: '群「示例群」', argv: ['x'], everySec: 15, feed: true }] }
+  const msg = (pos: number, who: string, text: string, over: Partial<core.ChatMsg> = {}): core.ChatMsg => ({ message_id: 'om_' + pos, message_position: String(pos), create_time: '2026-01-05 09:0' + (pos % 10), msg_type: 'text', deleted: false, content: text, sender: { id: 'ou_' + who, name: who }, ...over })
+  const at = (out: string, seen?: string) => core.diff(chat, [], { '群「示例群」': out }, { ...core.emptyCursor(1000), probes: seen === undefined ? {} : { '群「示例群」': seen } }, 2000)
+  test('lists messages from others under the newest position', () => {
+    const out = core.chatFeed([msg(7, 'me', '我发的'), msg(6, 'yi', '第二条\n换行'), msg(5, 'sys', '入群', { msg_type: 'system' }), msg(4, 'yi', '撤回的', { deleted: true }), msg(3, 'yi', '第一条')], 'ou_me')
+    expect(out).toBe('7\n6 om_6 09:06 yi：第二条 换行\n3 om_3 09:03 yi：第一条')
+  })
+  test('an empty group is position 0; messages without a position cannot be ordered', () => {
+    expect(core.chatFeed([], 'ou_me')).toBe('0')
+    expect(core.chatFeed([{ message_id: 'om_x', content: 'x' }], 'ou_me')).toBe(null)
+  })
+  test('keeps at most FEED_MAX lines', () => {
+    const many = Array.from({ length: 30 }, (_, i) => msg(100 - i, 'yi', 'm' + i))
+    expect(core.chatFeed(many, 'ou_me')!.split('\n').length).toBe(core.FEED_MAX + 1)
+  })
+  test('the first reading is the baseline', () => {
+    const a = at('6\n6 om_6 09:06 yi：旧消息')
+    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('6')
+  })
+  test('a message from someone else is reported with its text, oldest first', () => {
+    const a = at('9\n9 om_9 09:09 yi：第三\n8 om_8 09:08 yi：第二\n6 om_6 09:06 yi：旧消息', '6')
+    expect(a.events.length).toBe(1)
+    expect(a.events[0]).toContain('群「示例群」 有 2 条新消息')
+    expect(a.events[0]!.indexOf('第二')).toBeLessThan(a.events[0]!.indexOf('第三'))
+    expect(a.events[0]).not.toContain('旧消息')
+    expect(a.next.probes['群「示例群」']).toBe('9')
+  })
+  test('the user identity posting moves the mark without an event', () => {
+    const a = at('8\n6 om_6 09:06 yi：旧消息', '6')
+    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('8')
+  })
+  test('a recall or an edit is not a new message, and the mark never moves back', () => {
+    const recall = at('5\n5 om_5 09:05 yi：更早的', '6')
+    expect(recall.events).toEqual([]); expect(recall.next.probes['群「示例群」']).toBe('6')
+    expect(at('6\n6 om_6 09:06 yi：改过的字', '6').events).toEqual([])
+  })
+  test('a full window says there may be more', () => {
+    const out = ['40', ...Array.from({ length: core.FEED_MAX }, (_, i) => (40 - i) + ' om_' + (40 - i) + ' 09:00 yi：m' + i)].join('\n')
+    expect(at(out, '6').events[0]).toContain(core.FEED_MAX + ' 条以上新消息')
+  })
+  test('output that is not a feed changes nothing', () => {
+    const a = at('not a feed', '6')
+    expect(a.events).toEqual([]); expect(a.next.probes['群「示例群」']).toBe('6')
+  })
+})
+
+describe('a signal that cannot be read', () => {
+  const sup = (since: number) => st({ sid: 'S', role: 'sup', name: 'supervisor', down: { 'origin/main': { since, err: 'token expired' } } })
+  test('is reported once after DOWN_SEC', () => {
+    expect(core.diff(run, [sup(1000)], {}, core.emptyCursor(1000), 100_000).events).toEqual([])
+    const a = core.diff(run, [sup(1000)], {}, core.emptyCursor(1000), 130_000)
+    expect(a.events[0]).toContain('origin/main 读不到'); expect(a.events[0]).toContain('token expired')
+    expect(core.diff(run, [sup(1000)], {}, a.next, 400_000).events).toEqual([])
+    expect(core.diff(run, [sup(500_000)], {}, a.next, 700_000).events.length).toBe(1)
+  })
+})
+
 describe('notes', () => {
   test('steer file names and ids', () => {
     expect(core.steerOf('003.w-alpha.md')).toEqual({ id: '003', target: 'w-alpha' })

@@ -11,7 +11,7 @@ function world(on: On, sid = SID) {
   const clock = mock.clock(on, { now: T0 })
   const session = mock.session(on)
   const files = new Map<string, string>(); const mtime = new Map<string, number>()
-  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], probe: 'abc1234', statThrows: false, submitFails: 0 }
+  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], probe: 'abc1234', probeExit: 0, statThrows: false, submitFails: 0 }
   const put = (p: string, v: unknown) => { files.set(p, typeof v === 'string' ? v : JSON.stringify(v)); mtime.set(p, clock.now()) }
   on('env.get', (_: any, e: any) => ({ value: e.name === 'FLEET_DIR' ? D : undefined }))
   on('session.id', () => ({ value: sid }))
@@ -20,7 +20,7 @@ function world(on: On, sid = SID) {
   on('fs.write', (_: any, e: any) => { put(e.path, e.text); return { value: undefined } })
   on('fs.list', (_: any, e: any) => ({ value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/')).map(k => ({ name: k.slice(e.path.length + 1), kind: 'file' as const, size: 0 })) }) as any)
   on('fs.stat', (_: any, e: any) => { if (out.statThrows) throw new Error('stat failed'); return ({ value: { kind: 'file' as const, size: 0, mtimeMs: mtime.get(e.path) ?? 0, isLink: false } as any }) })
-  on('process.run', (_: any, e: any) => { out.ran.push(e); return { value: { exitCode: 0, stdout: out.probe + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } as any } })
+  on('process.run', (_: any, e: any) => { out.ran.push(e); return { value: { exitCode: out.probeExit, stdout: out.probeExit ? '' : out.probe + '\n', stderr: out.probeExit ? 'token expired' : '', isStdoutTruncated: false, isStderrTruncated: false } as any } })
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }) as any)
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }) as any)
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }) as any)
@@ -150,6 +150,43 @@ describe('the supervisor', () => {
     expect(w.out.submitted[0].text).toContain('origin/main 变了：abc1234 → def5678')
     await w.clock.advance(120_000)
     expect(w.out.submitted.length).toBe(1)
+  })
+  test('a group message from someone else wakes with its text', async ($, on) => {
+    const w = world(on)
+    w.out.probe = '5\n5 om_5 09:05 yi：旧消息'
+    await start($); member(w, SID, 'sup', 'supervisor'); worker(w)
+    runFile(w, { probes: [{ name: '群「示例群」', argv: ['x'], everySec: 15, feed: true }] })
+    await w.clock.advance(30_000)
+    expect(w.out.submitted).toEqual([])
+    w.out.probe = '6\n5 om_5 09:05 yi：旧消息'
+    await w.clock.advance(60_000)
+    expect(w.out.submitted).toEqual([])
+    w.out.probe = '7\n7 om_7 09:07 yi：新的一条\n5 om_5 09:05 yi：旧消息'
+    await w.clock.advance(45_000)
+    expect(w.out.submitted.length).toBe(1)
+    expect(w.out.submitted[0].text).toContain('群「示例群」 有 1 条新消息')
+    expect(w.out.submitted[0].text).toContain('om_7 09:07 yi：新的一条')
+    expect(w.out.submitted[0].text).not.toContain('旧消息')
+    await w.clock.advance(120_000)
+    expect(w.out.submitted.length).toBe(1)
+  })
+  test('a signal that stops answering is reported once, and clears when it answers', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)
+    await w.clock.advance(30_000)
+    w.out.probeExit = 1
+    await w.clock.advance(100_000)
+    expect(w.out.submitted).toEqual([])
+    await w.clock.advance(80_000)
+    expect(w.out.submitted.length).toBe(1)
+    expect(w.out.submitted[0].text).toContain('origin/main 读不到')
+    expect(w.out.submitted[0].text).toContain('token expired')
+    expect(w.json(R + '/status/' + SID + '.json').down['origin/main'].err).toBe('token expired')
+    await w.clock.advance(200_000)
+    expect(w.out.submitted.length).toBe(1)
+    w.out.probeExit = 0
+    await w.clock.advance(30_000)
+    expect(w.json(R + '/status/' + SID + '.json').down).toEqual({})
   })
   test('holds the wake while its own turn runs', async ($, on) => {
     const w = world(on)

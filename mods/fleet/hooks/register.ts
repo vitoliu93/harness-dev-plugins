@@ -104,13 +104,22 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   if (!run || run.sup !== mem.sid) return
   for (const p of run.probes ?? []) {
     const every = Math.max(1, Math.round((p.everySec * 1000) / core.TICK_MS))
-    if (mem.probeOut[p.name] !== undefined && mem.ticks % every !== 0) continue
-    try { const r = await $.process.run(p.argv, { timeoutMs: 8000 }); if (r.exitCode === 0) mem.probeOut[p.name] = String(r.stdout).trim().slice(0, 4000) } catch {}
+    if ((mem.probeOut[p.name] !== undefined || mem.status?.down?.[p.name]) && mem.ticks % every !== 0) continue
+    let r: any = null; let err = ''
+    try { r = await $.process.run(p.argv, { timeoutMs: 8000 }) } catch (e) { err = String(e) }
+    if (r?.exitCode === 0) {
+      mem.probeOut[p.name] = String(r.stdout).trim().slice(0, 4000)
+      if (mem.status?.down?.[p.name]) { delete mem.status.down[p.name]; mem.dirty = true }
+    } else if (mem.status) {
+      const down = (mem.status.down ??= {})
+      down[p.name] = { since: down[p.name]?.since ?? await $.clock.now(), err: core.oneLine(err || String(r?.stderr || r?.stdout || 'exit ' + r?.exitCode), 200) }
+      mem.dirty = true
+    }
   }
   const now = await $.clock.now()
   const stored = await readJson<core.Cursor>($, base + '/cursor.json')
   const cursor = stored ?? core.emptyCursor(now)
-  const d = core.diff(run, all, mem.probeOut, cursor, now)
+  const d = core.diff(run, all.map(s => s.sid === mem.sid && mem.status ? mem.status : s), mem.probeOut, cursor, now)
   if (!d.events.length) {
     mem.pendingSince = 0
     if (!stored || !core.sameCursor(cursor, d.next)) await $.fs.write(base + '/cursor.json', JSON.stringify(d.next))
