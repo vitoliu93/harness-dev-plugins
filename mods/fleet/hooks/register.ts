@@ -176,7 +176,7 @@ async function tick($: any, mem: Mem) {
 async function onTurn($: any, mem: Mem, e: any, end: boolean) {
   if (e.agentId) return
   mem.busy = !end
-  if (!mem.status) await enter($, mem)
+  await enter($, mem)
   if (!mem.status) return
   const now = await $.clock.now()
   mem.status.activeAt = now
