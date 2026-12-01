@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { mkdtempSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 
@@ -25,10 +25,17 @@ const wakes = () => existsSync(base + '/wakes') ? readdirSync(base + '/wakes').s
 async function until(fn: () => boolean, maxSec: number) { for (let i = 0; i < maxSec; i++) { if (fn()) return true; await sleep(1000) } return fn() }
 
 writeFileSync(signal, 'one\n')
+// A stand-in for lark-cli: the group is a JSON file, so no real group is read and nothing can be posted.
+const larkFake = tmp + '/lark-fake'; const chatJson = tmp + '/chat.json'; const GROUP = '群「探针群」'
+const chatMsg = (pos: number, who: string, text: string) => ({ message_id: 'om_' + pos, message_position: String(pos), create_time: '2026-01-05 09:0' + pos, msg_type: 'text', content: text, sender: { id: 'ou_' + who, name: who } })
+const setChat = (msgs: unknown[]) => writeFileSync(chatJson, JSON.stringify({ ok: true, data: { messages: msgs } }))
+setChat([chatMsg(1, 'yi', '旧消息')])
+writeFileSync(larkFake, '#!/bin/sh\ncase "$*" in\n  *"auth status"*) echo \'{"identities":{"user":{"openId":"ou_me"}}}\';;\n  *"chats get"*) echo 探针群;;\n  *chat-messages-list*) cat \'' + chatJson + '\';;\nesac\n')
+chmodSync(larkFake, 0o755)
 writeFileSync(tmp + '/hello.md', '技术探针。不用任何工具，只回复两个字：收到\n')
 const tabs: string[] = []
 for (const name of [SUP, WRK]) {
-  const r = sh(['bash', launch, name, 'claude', name, tmp + '/hello.md', '--', '--model', 'haiku', '--plugin-dir', mod], { LAUNCH_AGENT_ENV: 'FLEET_DIR=' + fleet })
+  const r = sh(['bash', launch, name, 'claude', name, tmp + '/hello.md', '--', '--model', 'haiku', '--plugin-dir', mod], { LAUNCH_AGENT_ENV: 'FLEET_DIR=' + fleet + '\nFLEET_LARK_CLI=' + larkFake })
   const tab = /"tab_id":"([^"]+)"/.exec(r.out)?.[1]
   if (!tab) { console.error('launch failed: ' + r.out); process.exit(2) }
   tabs.push(tab)
@@ -37,7 +44,7 @@ try {
   await sleep(6000); await idle(SUP, 60); await idle(WRK, 60)
   const sup = agent(SUP); const wrk = agent(WRK)
 
-  prompt(SUP, '运行一条 Bash 命令，把输出原样回复，不要做别的：`fleet open probe --workers ' + WRK + " --probe signal@5='cat " + signal + "' --heartbeat 45 --stall 20 --settle 12`")
+  prompt(SUP, '运行一条 Bash 命令，把输出原样回复，不要做别的：`fleet open probe --workers ' + WRK + " --chat oc_probe0000 --probe signal@5='cat " + signal + "' --heartbeat 45 --stall 20 --settle 12`")
   await until(() => status(sup.sid)?.nonce && status(wrk.sid)?.nonce, 60)
   check('join: 已在跑的两个会话通过成员文件加入', !!status(sup.sid)?.nonce && !!status(wrk.sid)?.nonce)
   await idle(SUP, 40)
@@ -46,6 +53,15 @@ try {
   const ghost = sh(['bun', cli, 'add', 'probe', 'ghost=00000000-0000-4000-8000-000000000000'], { FLEET_DIR: fleet, FLEET_JOIN_WAIT_MS: '3000' })
   check('fallback: 没加载 mod 的会话报 NOT LOADED，退出码 3', ghost.code === 3 && /NOT LOADED/.test(ghost.out))
   sh(['rm', '-f', fleet + '/members/00000000-0000-4000-8000-000000000000.json'])
+
+  const mark = () => json(base + '/cursor.json')?.probes?.[GROUP]
+  await until(() => mark() === '1', 40)
+  check('chat: mod 里读到群，记下基线，不叫醒', mark() === '1' && !wakes().some(x => /新消息/.test(x.text)), 'mark=' + mark())
+  setChat([chatMsg(3, 'me', '本人发的'), chatMsg(2, 'yi', '口令二'), chatMsg(1, 'yi', '旧消息')])
+  await until(() => wakes().some(x => /新消息/.test(x.text)), 60)
+  const cw = wakes().find(x => /新消息/.test(x.text))
+  check('chat: 别人的新消息叫醒监督者，带发送人和正文；本人发的不算', !!cw && /有 1 条新消息/.test(cw.text) && /yi：口令二/.test(cw.text) && !/本人发的|旧消息/.test(cw.text), cw ? cw.text.split('\n').slice(1, 3).join(' | ').slice(0, 160) : 'no wake')
+  await sleep(8000); await idle(SUP, 40)
 
   writeFileSync(base + '/board.md', '# 事实板\n- F1: 示例表在验收结束后才能写\n\n```gate\nmatch: LIVEWRITE\nneed: dryrun.diff 30\nwhy: 写线上前先出试跑差异\n```\n')
   await sleep(7000)

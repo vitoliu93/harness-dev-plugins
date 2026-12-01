@@ -14,8 +14,9 @@ member session, the Mod:
 - **reports up**: writes the member's state to a status file at each turn end
   and tool call;
 - **wakes the supervisor**: one `[fleet <run>]` prompt when a worker ends a
-  turn, a watched git ref or probe output changes, a working member is quiet
-  past the stall limit, or the heartbeat interval passes. Changes within the
+  turn, someone else posts in a watched Lark group, a watched git ref or probe
+  output changes, a working member is quiet past the stall limit, or the
+  heartbeat interval passes. Changes within the
   settle window (20 s) arrive as one prompt; a wake waits for the supervisor's
   own turn to end;
 - **steers down**: sends a steer file to a worker as a cross-session message,
@@ -73,6 +74,11 @@ and would otherwise repeat sends.
 - A steer and a board note reach a worker as a message from another session,
   not as the user. An instruction that needs the user's authority still goes
   through `herdr agent prompt`.
+- `--chat` reads the group with `lark-cli` as the user, every 15 seconds. A
+  message sent as that user does not wake the supervisor, whether the
+  supervisor or the user wrote it. An edit or a recall is not reported.
+- A signal that cannot be read for 2 minutes is reported once in a wake and
+  listed by `fleet status`.
 - A gate matches Bash commands only, including Bash run inside a REPL script.
   It does not see MCP tools or file edits.
 - "Possibly stuck" is silence, not proof: no hook fires during one long tool
@@ -93,6 +99,7 @@ claude plugin test mods/fleet
 bash mods/fleet/scripts/live-probe.sh   # two real haiku sessions in Herdr, about 4 minutes
 ```
 
-Run `live-probe.sh` after each Claude Code upgrade and before a release. Engine
+Run `live-probe.sh` after each Claude Code upgrade and before a release. It
+uses a stand-in for `lark-cli`: it reads no real group and posts nothing. Engine
 types for both Mods are in `mods/types/claude-code.d.ts`; refresh the file from
 the `plugin-authoring` skill of the new build.
