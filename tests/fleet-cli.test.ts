@@ -59,32 +59,36 @@ test('steer numbers files, refuses an unknown worker; status counts gate rules; 
   expect(run(['status', 'r']).code).toBe(2)
 })
 
-const fakeLark = (list: string) => {
+const T = 1_767_000_000_000
+const rawMsg = (n: number, id: string, name: string, text: string, thread?: string) => ({ message_id: 'om_' + n, create_time: String(T + n * 60_000), msg_type: 'text', deleted: false, thread_id: thread, body: { content: JSON.stringify({ text }) }, sender: { id, sender_type: 'user', sender_name: name } })
+const page = (items: unknown[]) => JSON.stringify({ code: 0, msg: 'success', data: { has_more: false, items } })
+const fakeLark = (list = 'cat "$0.chat"') => {
   const bin = dir + '/lark-fake'
-  writeFileSync(bin, '#!/bin/sh\ncase "$*" in\n  *"auth status"*) echo \'{"identities":{"user":{"openId":"ou_me"}}}\';;\n  *"chats get"*) echo 示例群;;\n  *chat-messages-list*) ' + list + ';;\nesac\n')
+  writeFileSync(bin + '.chat', page([rawMsg(2, 'ou_me', '甲', '我发的'), rawMsg(1, 'ou_yi', '乙', '请看一下', 'omt_a')]))
+  writeFileSync(bin + '.thread', page([rawMsg(3, 'ou_bing', '丙', '话题里补一句', 'omt_a')]))
+  writeFileSync(bin, '#!/bin/sh\ncase "$*" in\n  *"auth status"*) echo \'{"identities":{"user":{"openId":"ou_me"}}}\';;\n  *"chats get"*) echo 示例群;;\n  *\'"container_id_type":"thread"\'*) cat "$0.thread";;\n  *\'"container_id_type":"chat"\'*) ' + list + ';;\nesac\n')
   chmodSync(bin, 0o755)
   return bin
 }
 const CHAT = 'oc_0123456789abcdef'
-const listOk = "echo '" + JSON.stringify({ ok: true, data: { messages: [
-  { message_id: 'om_2', message_position: '2', create_time: '2026-01-05 09:02', msg_type: 'text', content: '我发的', sender: { id: 'ou_me', name: '甲' } },
-  { message_id: 'om_1', message_position: '1', create_time: '2026-01-05 09:01', msg_type: 'text', content: '请看一下', sender: { id: 'ou_yi', name: '乙' } },
-] } }) + "'"
 
 test('--chat adds a feed signal named after the group, and the stored command prints the feed', () => {
-  const r = run(['open', 'r', '--chat', CHAT], { FLEET_LARK_CLI: fakeLark(listOk) })
+  const r = run(['open', 'r', '--chat', CHAT], { FLEET_LARK_CLI: fakeLark() })
   expect(r.out).not.toContain('读不到')
   const p = JSON.parse(readFileSync(dir + '/runs/r/run.json', 'utf8')).probes[0]
   expect(p.name).toBe('群「示例群」'); expect(p.feed).toBe(true); expect(p.everySec).toBe(15)
   const out = Bun.spawnSync(p.argv, { env: {} })
   expect(out.exitCode).toBe(0)
-  expect(out.stdout.toString().trim()).toBe('2\n1 om_1 09:01 乙：请看一下')
+  const lines = out.stdout.toString().trim().split('\n')
+  expect(lines.length).toBe(3); expect(lines[0]).toBe('0')
+  expect(lines[1]).toMatch(/^\d+ om_3 \d\d:\d\d 丙（话题 omt_a）：话题里补一句$/)
+  expect(lines[2]).toMatch(/^\d+ om_1 \d\d:\d\d 乙：请看一下$/)
 })
 
 test('--chat that cannot read the group, or is not a chat id, writes nothing', () => {
   const failing = run(['open', 'r', '--chat', CHAT], { FLEET_LARK_CLI: fakeLark("echo '{\"ok\":false,\"error\":{\"message\":\"token expired\"}}'; exit 1") })
   expect(failing.code).toBe(2); expect(failing.out).toContain('读不到群'); expect(failing.out).toContain('token expired')
-  expect(run(['open', 'r', '--chat', 'not-a-chat'], { FLEET_LARK_CLI: fakeLark(listOk) }).code).toBe(2)
+  expect(run(['open', 'r', '--chat', 'not-a-chat'], { FLEET_LARK_CLI: fakeLark() }).code).toBe(2)
   expect(run(['open', 'r', '--chat', CHAT], { FLEET_LARK_CLI: dir + '/missing' }).code).toBe(2)
   expect(existsSync(dir + '/runs')).toBe(false); expect(existsSync(dir + '/members')).toBe(false)
 })

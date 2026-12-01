@@ -74,9 +74,11 @@ and would otherwise repeat sends.
 - A steer and a board note reach a worker as a message from another session,
   not as the user. An instruction that needs the user's authority still goes
   through `herdr agent prompt`.
-- `--chat` reads the group with `lark-cli` as the user, every 15 seconds. A
-  message sent as that user does not wake the supervisor, whether the
-  supervisor or the user wrote it. An edit or a recall is not reported.
+- `--chat` reads the group with `lark-cli` as the user, every 15 seconds: the
+  newest 50 messages, and the newest replies of up to 8 threads rooted in
+  them. A reply in an older thread is not seen. A message sent as that user
+  does not wake the supervisor, whether the supervisor or the user wrote it.
+  An edit or a recall is not reported.
 - A signal that cannot be read for 2 minutes is reported once in a wake and
   listed by `fleet status`.
 - A gate matches Bash commands only, including Bash run inside a REPL script.

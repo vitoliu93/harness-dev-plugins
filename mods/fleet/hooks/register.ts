@@ -116,6 +116,7 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
       mem.dirty = true
     }
   }
+  for (const n of Object.keys(mem.status?.down ?? {})) if (!(run.probes ?? []).some(p => p.name === n)) { delete mem.status!.down![n]; mem.dirty = true }
   const now = await $.clock.now()
   const stored = await readJson<core.Cursor>($, base + '/cursor.json')
   const cursor = stored ?? core.emptyCursor(now)

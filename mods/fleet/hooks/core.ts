@@ -120,13 +120,15 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
     if (out === undefined) continue
     const old = cursor.probes[p.name]
     if (p.feed) {
-      const rows = feedRows(out)
-      if (!rows.length) continue
-      const top = Math.max(...rows.map(r => r.key))
-      const seen = old !== undefined && Number.isFinite(Number(old)) ? Number(old) : top
-      const fresh = rows.filter(r => r.text && r.key > seen).sort((a, b) => a.key - b.key)
-      if (fresh.length) events.push(p.name + ' 有 ' + fresh.length + (fresh.length >= FEED_MAX ? ' 条以上' : ' 条') + '新消息：' + fresh.map(r => '\n  ' + r.text).join(''))
-      next.probes[p.name] = String(Math.max(seen, top))
+      const cur = feedParse(out)
+      if (!cur) continue
+      const prev = old === undefined ? null : feedParse(old)
+      if (prev) {
+        const seen = new Set(prev.rows.map(r => r.id))
+        const fresh = cur.rows.filter(r => !seen.has(r.id) && r.key >= prev.floor).sort((a, b) => a.key - b.key)
+        if (fresh.length) events.push(p.name + ' 有 ' + fresh.length + (fresh.length >= FEED_MAX ? ' 条以上' : ' 条') + '新消息：' + fresh.map(r => '\n  ' + r.text).join(''))
+      }
+      next.probes[p.name] = out
       continue
     }
     if (old !== undefined && old !== out) events.push(p.name + ' 变了：' + oneLine(old, 80) + ' → ' + oneLine(out, 80))
@@ -148,19 +150,46 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
   return { events, next, heartbeat: false }
 }
 
-// A feed line is "<increasing integer>[ <text>]". A line with text and an integer above every one seen is new.
-function feedRows(out: string): { key: number; text: string }[] {
-  return out.split('\n').map(l => /^(\d+)(?: (.*))?$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map(m => ({ key: Number(m[1]), text: m[2] ?? '' }))
+// A feed is "<floor>" then lines "<time> <id> <text>". A line is new when its id was not in the last feed and its
+// time is not below that feed's floor: an old message that slides back into view after a recall stays below it.
+function feedParse(out: string): { floor: number; rows: { key: number; id: string; text: string }[] } | null {
+  const [head = '', ...rest] = out.split('\n')
+  if (!/^\d+$/.test(head.trim())) return null
+  const rows = rest.map(l => /^(\d+) (\S+) (.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map(m => ({ key: Number(m[1]), id: m[2]!, text: m[2] + ' ' + m[3] }))
+  return { floor: Number(head), rows }
 }
 
-export type ChatMsg = { message_id?: string; message_position?: string | number; create_time?: string; msg_type?: string; deleted?: boolean; content?: string; sender?: { id?: string; name?: string } }
-export function chatFeed(messages: ChatMsg[], self: string): string | null {
-  if (!messages.length) return '0'
-  const rows = messages.map(m => ({ m, pos: Number(m.message_position) })).filter(r => Number.isInteger(r.pos) && r.pos >= 0).sort((a, b) => b.pos - a.pos)
-  if (!rows.length) return null
-  const lines = rows.filter(r => !r.m.deleted && r.m.msg_type !== 'system' && r.m.sender?.id !== self).slice(0, FEED_MAX)
-    .map(r => r.pos + ' ' + (r.m.message_id ?? '') + ' ' + String(r.m.create_time ?? '').slice(-5) + ' ' + (r.m.sender?.name || '未知') + '：' + oneLine(String(r.m.content ?? ''), 160))
-  return [String(rows[0]!.pos), ...lines].join('\n')
+export type ChatMsg = {
+  message_id?: string; create_time?: string; msg_type?: string; deleted?: boolean; thread_id?: string
+  body?: { content?: string }; mentions?: { key?: string; name?: string }[]
+  sender?: { id?: string; sender_type?: string; sender_name?: string }
+}
+const KINDS: Record<string, string> = { image: '图片', file: '文件', audio: '语音', media: '视频', sticker: '表情', interactive: '卡片', share_chat: '群名片', share_user: '名片', merge_forward: '合并转发' }
+export function chatText(m: ChatMsg): string {
+  const c = parse<{ text?: string; title?: string; content?: { text?: string; user_name?: string; tag?: string }[][] }>(m.body?.content)
+  let t = '[' + (KINDS[m.msg_type ?? ''] ?? m.msg_type ?? '消息') + ']'
+  if (m.msg_type === 'text') t = String(c?.text ?? '')
+  if (m.msg_type === 'post') t = [c?.title, ...(Array.isArray(c?.content) ? c.content.flat() : []).map(n => n?.text ?? (n?.user_name ? '@' + n.user_name : n?.tag === 'img' ? '[图片]' : ''))].filter(Boolean).join(' ')
+  for (const at of m.mentions ?? []) if (at.key) t = t.split(at.key).join('@' + (at.name ?? ''))
+  return oneLine(t, 160)
+}
+
+// main: the newest messages of the chat, newest first. replies: the newest replies of the threads rooted in main.
+export function chatFeed(main: ChatMsg[], hasMore: boolean, replies: ChatMsg[], self: string): string | null {
+  const at = (m: ChatMsg) => Number(m.create_time)
+  if ([...main, ...replies].some(m => !m.message_id || !Number.isInteger(at(m)))) return null
+  const mine = new Set(main.map(m => m.message_id))
+  const rows = [...main.map(m => ({ m, reply: false })), ...replies.filter(m => !mine.has(m.message_id)).map(m => ({ m, reply: true }))]
+    .filter(r => !r.m.deleted && r.m.msg_type !== 'system' && r.m.sender?.id !== self)
+    .sort((a, b) => at(b.m) - at(a.m))
+  const kept = rows.slice(0, FEED_MAX)
+  const floor = rows.length > FEED_MAX ? at(kept[kept.length - 1]!.m) : hasMore && main.length ? Math.min(...main.map(at)) : 0
+  const lines = kept.map(({ m, reply }) => at(m) + ' ' + m.message_id + ' ' + hms(at(m)).slice(0, 5) + ' ' + (m.sender?.sender_name || (m.sender?.sender_type === 'app' ? '机器人' : '未知')) + (reply ? '（话题 ' + m.thread_id + '）' : '') + '：' + chatText(m))
+  return [String(floor), ...lines].join('\n')
+}
+export const THREADS_MAX = 8
+export function chatThreads(main: ChatMsg[]): string[] {
+  return [...new Set(main.map(m => m.thread_id).filter((t): t is string => !!t))].slice(0, THREADS_MAX)
 }
 
 export function sameCursor(a: Cursor, b: Cursor): boolean { return JSON.stringify(a) === JSON.stringify(b) }

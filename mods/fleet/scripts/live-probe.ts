@@ -25,12 +25,12 @@ const wakes = () => existsSync(base + '/wakes') ? readdirSync(base + '/wakes').s
 async function until(fn: () => boolean, maxSec: number) { for (let i = 0; i < maxSec; i++) { if (fn()) return true; await sleep(1000) } return fn() }
 
 writeFileSync(signal, 'one\n')
-// A stand-in for lark-cli: the group is a JSON file, so no real group is read and nothing can be posted.
-const larkFake = tmp + '/lark-fake'; const chatJson = tmp + '/chat.json'; const GROUP = '群「探针群」'
-const chatMsg = (pos: number, who: string, text: string) => ({ message_id: 'om_' + pos, message_position: String(pos), create_time: '2026-01-05 09:0' + pos, msg_type: 'text', content: text, sender: { id: 'ou_' + who, name: who } })
-const setChat = (msgs: unknown[]) => writeFileSync(chatJson, JSON.stringify({ ok: true, data: { messages: msgs } }))
+// A stand-in for lark-cli: the group is two JSON files, so no real group is read and nothing can be posted.
+const larkFake = tmp + '/lark-fake'; const GROUP = '群「探针群」'
+const chatMsg = (n: number, who: string, text: string, thread?: string) => ({ message_id: 'om_' + n, create_time: String(1_767_000_000_000 + n * 60_000), msg_type: 'text', deleted: false, thread_id: thread, body: { content: JSON.stringify({ text }) }, sender: { id: 'ou_' + who, sender_type: 'user', sender_name: who } })
+const setChat = (main: unknown[], thread: unknown[] = []) => { for (const [f, items] of [['chat', main], ['thread', thread]] as const) writeFileSync(larkFake + '.' + f, JSON.stringify({ code: 0, data: { has_more: false, items } })) }
 setChat([chatMsg(1, 'yi', '旧消息')])
-writeFileSync(larkFake, '#!/bin/sh\ncase "$*" in\n  *"auth status"*) echo \'{"identities":{"user":{"openId":"ou_me"}}}\';;\n  *"chats get"*) echo 探针群;;\n  *chat-messages-list*) cat \'' + chatJson + '\';;\nesac\n')
+writeFileSync(larkFake, '#!/bin/sh\ncase "$*" in\n  *"auth status"*) echo \'{"identities":{"user":{"openId":"ou_me"}}}\';;\n  *"chats get"*) echo 探针群;;\n  *\'"container_id_type":"thread"\'*) cat "$0.thread";;\n  *\'"container_id_type":"chat"\'*) cat "$0.chat";;\nesac\n')
 chmodSync(larkFake, 0o755)
 writeFileSync(tmp + '/hello.md', '技术探针。不用任何工具，只回复两个字：收到\n')
 const tabs: string[] = []
@@ -54,13 +54,13 @@ try {
   check('fallback: 没加载 mod 的会话报 NOT LOADED，退出码 3', ghost.code === 3 && /NOT LOADED/.test(ghost.out))
   sh(['rm', '-f', fleet + '/members/00000000-0000-4000-8000-000000000000.json'])
 
-  const mark = () => json(base + '/cursor.json')?.probes?.[GROUP]
-  await until(() => mark() === '1', 40)
-  check('chat: mod 里读到群，记下基线，不叫醒', mark() === '1' && !wakes().some(x => /新消息/.test(x.text)), 'mark=' + mark())
-  setChat([chatMsg(3, 'me', '本人发的'), chatMsg(2, 'yi', '口令二'), chatMsg(1, 'yi', '旧消息')])
+  const mark = () => String(json(base + '/cursor.json')?.probes?.[GROUP] ?? '')
+  await until(() => /om_1/.test(mark()), 40)
+  check('chat: mod 里读到群，记下基线，不叫醒', /om_1/.test(mark()) && !wakes().some(x => /新消息/.test(x.text)), mark().replace(/\n/g, ' | ').slice(0, 80))
+  setChat([chatMsg(3, 'me', '本人发的'), chatMsg(2, 'yi', '口令二', 'omt_a'), chatMsg(1, 'yi', '旧消息')], [chatMsg(4, 'bing', '口令三', 'omt_a')])
   await until(() => wakes().some(x => /新消息/.test(x.text)), 60)
   const cw = wakes().find(x => /新消息/.test(x.text))
-  check('chat: 别人的新消息叫醒监督者，带发送人和正文；本人发的不算', !!cw && /有 1 条新消息/.test(cw.text) && /yi：口令二/.test(cw.text) && !/本人发的|旧消息/.test(cw.text), cw ? cw.text.split('\n').slice(1, 3).join(' | ').slice(0, 160) : 'no wake')
+  check('chat: 别人在群里和话题里的新消息叫醒监督者，带发送人和正文；本人发的不算', !!cw && /有 2 条新消息/.test(cw.text) && /yi：口令二/.test(cw.text) && /bing（话题 omt_a）：口令三/.test(cw.text) && !/本人发的|旧消息/.test(cw.text), cw ? cw.text.split('\n').slice(1, 4).join(' | ').slice(0, 200) : 'no wake')
   await sleep(8000); await idle(SUP, 40)
 
   writeFileSync(base + '/board.md', '# 事实板\n- F1: 示例表在验收结束后才能写\n\n```gate\nmatch: LIVEWRITE\nneed: dryrun.diff 30\nwhy: 写线上前先出试跑差异\n```\n')
