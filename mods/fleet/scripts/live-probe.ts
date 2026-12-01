@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { chmodSync, mkdtempSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 
@@ -105,5 +105,6 @@ try {
   for (const t of tabs) sh(['herdr', 'tab', 'close', t])
 }
 const bad = results.filter(r => !r[1]).length
+if (!bad) rmSync(tmp, { recursive: true, force: true })
 console.log(bad ? bad + ' FAIL；现场留在 ' + tmp : '全部 PASS')
 process.exit(bad ? 1 : 0)
