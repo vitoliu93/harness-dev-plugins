@@ -155,6 +155,16 @@ describe('chat feed', () => {
   })
 })
 
+describe('a steer that was not delivered', () => {
+  const sup = (lost: string[]) => st({ sid: 'S', role: 'sup', name: 'supervisor', lost })
+  test('is reported once', () => {
+    const a = core.diff(run, [sup(['003 → w-alpha'])], {}, core.emptyCursor(1000), 2000)
+    expect(a.events[0]).toContain('steer 003 → w-alpha 没送到')
+    expect(core.diff(run, [sup(['003 → w-alpha'])], {}, a.next, 3000).events).toEqual([])
+    expect(core.diff(run, [sup(['003 → w-alpha', '004 → w-beta'])], {}, a.next, 3000).events.length).toBe(1)
+  })
+})
+
 describe('a signal that cannot be read', () => {
   const sup = (since: number) => st({ sid: 'S', role: 'sup', name: 'supervisor', down: { 'origin/main': { since, err: 'token expired' } } })
   test('is reported once after DOWN_SEC', () => {

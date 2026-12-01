@@ -11,7 +11,7 @@ function world(on: On, sid = SID) {
   const clock = mock.clock(on, { now: T0 })
   const session = mock.session(on)
   const files = new Map<string, string>(); const mtime = new Map<string, number>()
-  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], probe: 'abc1234', probeExit: 0, statThrows: false, submitFails: 0 }
+  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], probe: 'abc1234', probeExit: 0, statThrows: false, submitFails: 0, deliver: true, hold: null as Promise<void> | null, duringCompact: null as (() => Promise<void>) | null }
   const put = (p: string, v: unknown) => { files.set(p, typeof v === 'string' ? v : JSON.stringify(v)); mtime.set(p, clock.now()) }
   on('env.get', (_: any, e: any) => ({ value: e.name === 'FLEET_DIR' ? D : undefined }))
   on('session.id', () => ({ value: sid }))
@@ -20,15 +20,15 @@ function world(on: On, sid = SID) {
   on('fs.write', (_: any, e: any) => { put(e.path, e.text); return { value: undefined } })
   on('fs.list', (_: any, e: any) => ({ value: [...files.keys()].filter(k => k.startsWith(e.path + '/') && !k.slice(e.path.length + 1).includes('/')).map(k => ({ name: k.slice(e.path.length + 1), kind: 'file' as const, size: 0 })) }) as any)
   on('fs.stat', (_: any, e: any) => { if (out.statThrows) throw new Error('stat failed'); return ({ value: { kind: 'file' as const, size: 0, mtimeMs: mtime.get(e.path) ?? 0, isLink: false } as any }) })
-  on('process.run', (_: any, e: any) => { out.ran.push(e); return { value: { exitCode: out.probeExit, stdout: out.probeExit ? '' : out.probe + '\n', stderr: out.probeExit ? 'token expired' : '', isStdoutTruncated: false, isStderrTruncated: false } as any } })
+  on('process.run', async (_: any, e: any) => { out.ran.push(e); if (out.hold) await out.hold; return { value: { exitCode: out.probeExit, stdout: out.probeExit ? '' : out.probe + '\n', stderr: out.probeExit ? 'token expired' : '', isStdoutTruncated: false, isStderrTruncated: false } as any } })
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }) as any)
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }) as any)
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }) as any)
   on('tool.call', (_: any, e: any) => { out.calls.push(e); return { result: {} } as any })
   on('prompt.submit', (_: any, e: any) => { if (out.submitFails-- > 0) throw new Error('submit failed'); out.submitted.push(e); return { text: e.text, origin: e.origin } as any })
-  on('session.send', (_: any, e: any) => { out.sent.push(e); return { isDelivered: true } as any })
+  on('session.send', (_: any, e: any) => { out.sent.push(e); return (out.deliver ? { isDelivered: true } : { isDelivered: false, reason: 'the session is not running' }) as any })
   on('session.receive', (_: any, e: any) => ({ text: e.text }) as any)
-  on('session.compact', (_: any, e: any) => ({ messages: e.messages }) as any)
+  on('session.compact', async (_: any, e: any) => { if (out.duringCompact) await out.duringCompact(); return { messages: e.messages } as any })
   const json = (p: string) => JSON.parse(files.get(p) ?? 'null')
   const notes = () => session.appended().map((r: any) => JSON.stringify(r.message))
   return { clock, files, put, json, notes, ...out, out }
@@ -77,6 +77,18 @@ describe('a worker', () => {
     await start($); member(w, WID, 'worker', 'w-alpha'); w.put(R + '/board.md', '- F1: 示例事实\n')
     await w.clock.advance(15_000)
     await ($ as any).session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }] })
+    expect(w.notes().length).toBe(2)
+  })
+  test('a board change during a compaction is appended once, after it', async ($, on) => {
+    const w = world(on, WID)
+    await start($); member(w, WID, 'worker', 'w-alpha'); w.put(R + '/board.md', '- F1: 示例事实\n')
+    await w.clock.advance(15_000)
+    expect(w.notes().length).toBe(1)
+    w.out.duringCompact = async () => { w.put(R + '/board.md', '- F1: 示例事实\n- F2: 新事实\n'); await w.clock.advance(10_000) }
+    await ($ as any).session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'summary', toolUses: [], toolResults: [] }] })
+    expect(w.notes().length).toBe(2)
+    expect(w.notes()[1]).toContain('F2')
+    await w.clock.advance(30_000)
     expect(w.notes().length).toBe(2)
   })
   test('records the end of a turn and a received steer', async ($, on) => {
@@ -253,6 +265,49 @@ describe('the supervisor', () => {
     await w.clock.advance(30_000)
     expect(w.out.submitted.length).toBe(1)
     expect(w.out.submitted[0].text).toContain('心跳')
+  })
+  test('a signal that hangs does not hold up a steer or a wake', async ($, on) => {
+    const w = world(on); let release = () => {}
+    w.out.hold = new Promise<void>(r => { release = r })
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)
+    w.put(R + '/steer/001.w-alpha.md', '先停下')
+    await w.clock.advance(10_000)
+    expect(w.out.sent.length).toBe(1)
+    worker(w, { turnEndedAt: w.clock.now(), answer: '做完了' })
+    await w.clock.advance(30_000)
+    expect(w.out.submitted.length).toBe(1)
+    expect(w.out.submitted[0].text).toContain('w-alpha 回合结束')
+    expect(w.out.ran.length).toBe(1)
+    w.out.hold = null; release()
+  })
+  test('a steer that is not delivered is tried again, then reported once', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)
+    w.out.deliver = false
+    w.put(R + '/steer/001.w-alpha.md', '先停下')
+    await w.clock.advance(10_000)
+    expect(w.out.sent.length).toBe(1)
+    expect(w.files.has(R + '/steer/001.w-alpha.md.sent')).toBe(false)
+    await w.clock.advance(80_000)
+    expect(w.out.sent.length).toBe(3)
+    expect(w.json(R + '/steer/001.w-alpha.md.sent').tries).toBe(3)
+    expect(w.out.submitted.length).toBe(1)
+    expect(w.out.submitted[0].text).toContain('steer 001 → w-alpha（the session is not running） 没送到，试了 3 次')
+    await w.clock.advance(120_000)
+    expect(w.out.sent.length).toBe(3); expect(w.out.submitted.length).toBe(1)
+  })
+  test('a steer that fails once is delivered on the next try, with no report', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w); worker(w)
+    w.out.deliver = false
+    w.put(R + '/steer/001.w-alpha.md', '先停下')
+    await w.clock.advance(10_000)
+    w.out.deliver = true
+    await w.clock.advance(60_000)
+    expect(w.out.sent.length).toBe(2)
+    const sent = w.json(R + '/steer/001.w-alpha.md.sent')
+    expect(sent.tries).toBe(2); expect(sent.results).toEqual([{ name: 'w-alpha', isDelivered: true }])
+    expect(w.out.submitted).toEqual([])
   })
   test('sends each steer file once, to the named worker', async ($, on) => {
     const w = world(on)

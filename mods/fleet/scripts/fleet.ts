@@ -163,11 +163,11 @@ if (cmd === 'status') {
   const steerFiles = existsSync(base + '/steer') ? readdirSync(base + '/steer') : []
   const unsent = steerFiles.filter(f => steerOf(f) && !steerFiles.includes(f + '.sent'))
   const failed = steerFiles.filter(f => f.endsWith('.sent')).filter(f => { const r = parse<{ results: { isDelivered: boolean }[] }>(read(base + '/steer/' + f))?.results ?? []; return !r.length || r.some(x => !x.isDelivered) })
-  if (failed.length) console.log('没送到的 steer：' + failed.map(f => f.replace('.md.sent', '')).join(',') + '（重发一条，或改用 herdr agent prompt）')
+  if (failed.length) console.log('没送到的 steer：' + failed.map(f => f.replace('.md.sent', '')).join(',') + '（试了 3 次；重发一条，或改用 herdr agent prompt）')
   const down = Object.entries(members().find(s => s.sid === cfg.sup)?.down ?? {})
   if (down.length) console.log('读不到的信号：' + down.map(([n, d]) => n + '（' + hms(d.since) + ' 起：' + d.err + '）').join('；'))
   console.log('心跳 ' + cfg.heartbeatSec + ' 秒，卡住阈值 ' + cfg.stallSec + ' 秒，信号：' + (cfg.probes.map(p => p.name).join('、') || '无'))
-  console.log('拦截规则 ' + gates.length + ' 条' + (errors.length ? '，无效 ' + errors.length + ' 条：' + errors.join('；') : '') + (unsent.length ? '；未发出的 steer：' + unsent.join(',') : ''))
+  console.log('拦截规则 ' + gates.length + ' 条' + (errors.length ? '，无效 ' + errors.length + ' 条：' + errors.join('；') : '') + (unsent.length ? '；未发出的 steer：' + unsent.map(f => f + (steerFiles.includes(f + '.try') ? '（没送到，重试中）' : '')).join(',') : ''))
   process.exit(errors.length ? 3 : 0)
 }
 

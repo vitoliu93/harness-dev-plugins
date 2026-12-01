@@ -13,14 +13,18 @@ export type Status = {
   board: string
   steers: string[]
   down?: Record<string, Down>
+  lost?: string[]
 }
-export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number; down?: Record<string, number> }
+export type Sent = { at: number; tries: number; results: { name: string; isDelivered: boolean; error?: string }[] }
+export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number; down?: Record<string, number>; lost?: string[] }
 export type Gate = { match: RegExp; owner: string[]; need: { path: string; maxAgeMin: number } | null; why: string }
 
 export const TICK_MS = 5000
 export const BOARD_MAX = 8000
 export const FEED_MAX = 10
 export const DOWN_SEC = 120
+export const STEER_TRIES = 3
+export const STEER_GAP_MS = 15_000
 
 export function fleetDir(home: string | undefined, override: string | undefined, ccobs?: string): string {
   if (override) return override
@@ -98,7 +102,7 @@ export function steerIds(text: string): string[] {
 export function emptyCursor(now: number): Cursor { return { turns: {}, stalls: {}, probes: {}, wokeAt: now } }
 
 export function diff(run: Run, statuses: Status[], probeOut: Record<string, string>, cursor: Cursor, now: number): { events: string[]; next: Cursor; heartbeat: boolean } {
-  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}) }
+  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}), ...(cursor.lost ? { lost: [...cursor.lost] } : {}) }
   const events: string[] = []
   const workers = statuses.filter(s => s.role === 'worker')
   for (const s of workers) {
@@ -140,6 +144,11 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
     if (!d || now - d.since <= DOWN_SEC * 1000 || cursor.down?.[p.name] === d.since) continue
     events.push(p.name + ' 读不到，已 ' + span(now - d.since) + '：' + oneLine(d.err, 160))
     ;(next.down ??= {})[p.name] = d.since
+  }
+  for (const tag of statuses.find(s => s.sid === run.sup)?.lost ?? []) {
+    if (cursor.lost?.includes(tag)) continue
+    events.push('steer ' + tag + ' 没送到，试了 ' + STEER_TRIES + ' 次：重发一条，或改用 herdr agent prompt')
+    next.lost = [...(next.lost ?? []), tag].slice(-40)
   }
   if (events.length) return { events, next, heartbeat: false }
   const supEnd = statuses.find(s => s.sid === run.sup)?.turnEndedAt ?? 0
