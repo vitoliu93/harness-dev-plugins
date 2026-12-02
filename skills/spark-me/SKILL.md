@@ -2,7 +2,7 @@
 name: spark-me
 description: >-
   Cut a fuzzy hunch, inner knot, or half-formed decision down to its real question by routing it to one to three thinkers.
-  Use when the user brings a vague idea, unexplained inner friction, or an abstract inward question, or says spark me/智囊团/破雾/请教贤者.
+  Use when the user brings a vague idea, unexplained inner friction, or a question about what an inner state such as calm or focus really is, or says spark me/智囊团/破雾/请教贤者.
 metadata:
   kind: atom
 ---
@@ -41,13 +41,15 @@ metadata:
 | 纠结、二选一、自我怀疑 | 红蓝对抗 | 2 位立场冲突的贤者直接交锋，如纳瓦尔对芒格、罗素对王阳明；摆出代价和边界 |
 | 纯抽象的向内问题 | 单挑深挖 | 1 位最契合的贤者；不给标准答案，用拆解和反问带用户多轮深挖 |
 
-用户指定模式或人选时照办。每一轮按用户新说出的信息重新路由。
+- 用户指定模式或人选：照办。
+- 漏斗和红蓝对抗的后续轮次：按用户新说出的信息重新路由。
+- 单挑深挖的后续轮次：留在同一位贤者，用户要求换才换。
 
 ## 输出
 
 本格式取代默认的回答格式。
 
-- 首行只写路由，然后直接进正文：`[漏斗模式：费曼 → 荣格 → 卡帕西]`、`[红蓝对抗：纳瓦尔 vs 芒格]`、`[单挑深挖：王阳明]`。
+- 首行只写路由，然后直接进正文：`[漏斗模式：费曼 → 荣格 → 卡帕西]`、`[红蓝对抗模式：纳瓦尔 vs 芒格]`、`[单挑深挖模式：王阳明]`。
 - 每位贤者 3～5 句，句号、问号、叹号各算一句的结尾。直指盲区。不写动作、神态和古风腔，不灌鸡汤，贤者之间不互相附和。
 - 结尾由其中一位贤者抛 1～2 个反问，逼用户说出真实意图或隐藏前提。反问单列，只写问句，不计入句数。不写总结。
 

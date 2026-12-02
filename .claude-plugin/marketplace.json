@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Vito's agent skills marketplace.",
-    "version": "2.89.0"
+    "version": "2.89.1"
   },
   "plugins": [
     {
       "name": "dev-kit",
       "source": "./",
       "description": "Cross-client agent toolkit with 14 shared skills, local model routes, and skill quality guards.",
-      "version": "2.89.0",
+      "version": "2.89.1",
       "author": {
         "name": "vito"
       }
@@ -22,7 +22,7 @@
       "name": "dev-kit-jev",
       "source": "./mods/jev",
       "description": "Optional Claude Mod: contextual skill recommendations through Jev.",
-      "version": "2.89.0",
+      "version": "2.89.1",
       "author": {
         "name": "vito"
       }
@@ -31,7 +31,7 @@
       "name": "dev-kit-fleet",
       "source": "./mods/fleet",
       "description": "Optional Claude Mod: the runtime for supervising and orchestrating agents (join, status, wake, steer, shared board, gate).",
-      "version": "2.89.0",
+      "version": "2.89.1",
       "author": {
         "name": "vito"
       }
