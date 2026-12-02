@@ -1,4 +1,4 @@
-// Written by Claude Code 2.1.332.
+// Written by Claude Code 2.1.334.
 // Claude Code function hooks: the plugin API's TypeScript declarations.
 //
 // EARLY ACCESS: this surface may change between releases without notice.
@@ -378,9 +378,6 @@ declare module 'claude-code' {
       /**
        * Whether an agent can be launched in the background. False where the session
        * keeps its agents in the foreground.
-       *
-       * True is no promise for one launch: on the hosted server the host decides
-       * each, and a subagent's own launch there runs in the foreground.
        */
       isBackgroundEnabled: boolean;
   };
@@ -463,6 +460,12 @@ declare module 'claude-code' {
        * The agent the report is for; absent when it is for the main conversation.
        */
       parentAgentId?: string;
+      /**
+       * The ids of the other agents that get the same report, never the main
+       * conversation; absent when there are none. They get the text that the
+       * hooks return; a consumed report goes to none of them.
+       */
+      copiedTo?: readonly string[];
       /**
        * The agent's type (`Explore`, `fork`, a plugin's agent).
        */
@@ -645,8 +648,8 @@ declare module 'claude-code' {
        * running or resting agent of this session, a fork included. The spawn acts
        * as that agent's own: `subagentType: "fork"` copies its conversation, prompt,
        * tools and model, and any child is one deeper than it, under `$.agent.list()`
-       * `parentId`, stopped with it, in its directory and permission mode, and
-       * reports where its children report. It takes no turn and nothing is written
+       * `parentId`, stopped with it, in its directory (but for `cwd`) and permission
+       * mode, and reports where its children report. It takes no turn and nothing is written
        * to its conversation. The parent may be running or resting, however long ago
        * and in whichever process it ran: a resting one is rebuilt from its record as a
        * resume rebuilds it, and refused where a resume of it would be, with that reason.
@@ -701,8 +704,7 @@ declare module 'claude-code' {
        * out and said once. A deny is the error the script's `agent()` call throws.
        *
        * `next` settles with the first attempt's `agentId`; a stalled agent's
-       * retry is not raised again. With `isolation: 'remote'` (internal builds
-       * only) no `turn.complete`, loop event or list row carries that id.
+       * retry is not raised again.
        */
       workflow?: {
           /**
@@ -751,6 +753,10 @@ declare module 'claude-code' {
       /**
        * The directory the subagent runs in when the call set one (`cwd`); undefined
        * means the parent's. A rewrite is where the subagent runs.
+       *
+       * Given to `$.agent.spawn`, it is an absolute path and is judged as a
+       * rewrite is: one the launch or a permission rule refuses, or one beside
+       * worktree isolation, answers `{ deny }`. With it, `name` starts no teammate.
        *
        * A teammate runs in the session's, and a fork no tool call starts in its
        * parent's: a rewrite is left out, as `background`'s.
@@ -818,7 +824,8 @@ declare module 'claude-code' {
   type AgentSpec = {
       /**
        * The type's short name (letters, digits, `_`, `-`; up to 64); the type is
-       * `<plugin>:<name>`, as a plugin's agent file `agents/<name>.md` names one.
+       * `<plugin>:<name>`, as a plugin's agent file `agents/<name>.md` names one
+       * (`$.agent.register` says when it is the name alone).
        */
       name: string;
       /**
@@ -901,7 +908,7 @@ declare module 'claude-code' {
       omitClaudeMd?: true;
       /**
        * Where the agent runs apart from the session: `worktree`, a git worktree
-       * of its own; `remote`, a cloud session where the build allows one.
+       * of its own; `remote`, a cloud session, where one can be started.
        */
       isolation?: 'worktree' | 'remote';
   };
@@ -972,6 +979,11 @@ declare module 'claude-code' {
        */
       prompt: string;
   };
+
+  /**
+   * What a matcher gives a key: the value, or each alternative of a one-of.
+   */
+  type Alternatives<V> = V extends readonly (infer One)[] ? One : V;
 
   /**
    * The hook `on("*", hook)` takes: it runs on every event, plugin nouns no
@@ -1476,8 +1488,8 @@ declare module 'claude-code' {
        * interactive: no control, `Client`, scroller, hover `display`, second `blur`
        * or `overflow: "hidden"` but its own. A tree holds at most 4 such Boxes, and
        * none if it holds a drawing of the engine's own (what `next(e)` may answer)
-       * anywhere. It is refused in `BesidePrompt`, `AskUserQuestion`, `Backdrop` and
-       * `Underlay`.
+       * anywhere. It is refused in `BesidePrompt`, `AskUserQuestion`, `Ask`,
+       * `Backdrop` and `Underlay`.
        *
        * @example <Box mono height={1}><Box position="absolute" blur={1.2} width={7}
        *   height={1} backgroundColor="#d97757" /><Box position="absolute">glowing
@@ -1578,13 +1590,15 @@ declare module 'claude-code' {
        */
       label?: string;
       /**
-       * One digit (`"1"`) or one lowercase letter (`"w"`) that presses it while
-       * the plugin's site holds the focus; anything else is refused.
+       * One digit (`"1"`), lowercase letter (`"w"`) or ASCII punctuation mark
+       * (`"/"`) that presses it while the plugin's site holds the focus; anything
+       * else, a space too, is refused.
        *
        * Its site holds it after ctrl+x tab, a click or `open({ focus })`: the band
        * or its `Pane`; never the composer, save that a bare digit in an empty one
-       * answers a band Button (a survey). Shift+w is `"w"`. Two of one plugin on
-       * one hotkey: the later wins. Two plugins on one hotkey: it presses neither.
+       * answers a band Button (a survey). Shift+w is `"w"`; a mark is matched as
+       * typed, so Shift+/ is `"?"` on a US layout. Two of one plugin on one
+       * hotkey: the later wins. Two plugins on one hotkey: it presses neither.
        */
       hotkey?: string;
       /**
@@ -1622,8 +1636,8 @@ declare module 'claude-code' {
        */
       variant?: 'primary' | 'secondary';
       /**
-       * Marks the Button that closes its site: a drawing hint only. `onPress`
-       * still does the dismissing and the press is raised as for any Button.
+       * Marks the Button that closes its site. `onPress` still does the dismissing
+       * and the press is raised as any Button's, but backs no prompt's `consent`.
        *
        * The terminal draws it as without the prop; a desktop draws its native
        * close control at the site's trailing edge, the label its accessible name.
@@ -1706,7 +1720,7 @@ declare module 'claude-code' {
    * What a hook on streaming event `N` yields, and what its `next(e)` yields
    * to it (ChunkOf by name).
    */
-  export type Chunk<N extends StreamingEventName = StreamingEventName> = ChunkOf[N];
+  export type Chunk<N extends StreamingEventName = StreamingEventName> = (ChunkOf & NounChunkOf)[N];
 
   /**
    * The chunk type of each streaming event, by name: what its stream yields.
@@ -1923,6 +1937,10 @@ declare module 'claude-code' {
   /**
    * One key the person pressed while a `Client` had the focus, as
    * `surface.onKey` hands it. Escape never arrives: it returns the focus.
+   *
+   * On the terminal neither do Ctrl+C, Ctrl+D or the keys of an engine chord
+   * (ctrl+x tab), nor, while its pane is seated `"full"`, Tab, which moves the
+   * ring on, or a key the person has bound globally (ctrl+o).
    */
   export type ClientKeyEvent = {
       /**
@@ -2049,6 +2067,19 @@ declare module 'claude-code' {
        * Box's `flexGrow`.
        */
       flexGrow?: number;
+      /**
+       * Starts the focus ring of a pane seated `"full"` here: once the pane has
+       * the window, the module's `onKey` hears the keys with no click.
+       *
+       * It raises `ui.focus` as a Button's does. Without it the Client is still a
+       * stop of that ring (Tab, `$.ui.focus` by `key`) once it listens for keys.
+       * In any other seat or site it is ignored and a click alone gives the keys.
+       * The terminal's so far: other surfaces draw the Client without it.
+       *
+       * @example
+       * <Client key="board" module="./board.tsx" flexGrow={1} autoFocus />
+       */
+      autoFocus?: true;
   };
 
   /**
@@ -2140,8 +2171,11 @@ declare module 'claude-code' {
        */
       onPointer: (fn: (event: ClientPointerEvent) => void) => () => void;
       /**
-       * Sets the instance's key listener (one; a later call replaces it),
-       * reached while a click has given it the focus; Escape returns that.
+       * Sets the instance's key listener (one; a later call replaces it), reached
+       * while it has the focus: a click, or a full pane's ring (Tab, `autoFocus`).
+       *
+       * Escape returns the keys to the prompt. After a click it keeps them over an
+       * ask or a key that leaves its pane, until Escape or a click elsewhere.
        */
       onKey: (fn: (event: ClientKeyEvent) => void) => () => void;
       /**
@@ -2384,9 +2418,10 @@ declare module 'claude-code' {
    * recorded for the model beside that, and `ref` names the run.
    *
    * A hook's own answer without `next` runs no command: its `text` is shown
-   * as the command's output, under the names of the plugins hooking the
-   * command unless each is bundled with Claude Code, whose answer reads as
-   * the built-in command's own, and its `context` is recorded after it.
+   * as the command's output, under the name of the plugin that wrote it, and
+   * its `context` is recorded after it. A hook that only passes `next(e)` on
+   * is not named; where the engine cannot tell who wrote, or a hook above
+   * changed the arguments, every plugin hooking the command is.
    *
    * Both are the plugin's to size, as a core command's output is; what bounds
    * them is what bounds any transcript row where a surface draws it.
@@ -2498,7 +2533,7 @@ declare module 'claude-code' {
        * Set when it needs no workspace, so that a terminal attached to a cloud
        * session lists it and runs it here instead of sending the line on.
        *
-       * There `$.session`, `$.fs` and `$.process` are this machine's, not the
+       * There `$.fs` and `$.process` are this machine's, not the
        * cloud session's.
        */
       isWorkspaceFree?: true;
@@ -2718,6 +2753,12 @@ declare module 'claude-code' {
    */
   export type ContextCategory = {
       /**
+       * Which row this is (ContextCategoryId); can be absent where the breakdown
+       * comes from an engine on another machine that sends none, or sends one this
+       * build does not know.
+       */
+      id?: ContextCategoryId;
+      /**
        * The row's label as /context prints it.
        */
       name: string;
@@ -2741,6 +2782,14 @@ declare module 'claude-code' {
        */
       kind: ContextCategoryKind;
   };
+
+  /**
+   * Which breakdown row this is; match one row in particular on this, never on
+   * the row's `name`.
+   *
+   * A later engine may add values.
+   */
+  export type ContextCategoryId = 'system_prompt' | 'system_tools' | 'mcp_tools' | 'mcp_instructions' | 'mcp_tools_deferred' | 'system_tools_deferred' | 'custom_agents' | 'memory_files' | 'skills' | 'messages' | 'autocompact_buffer' | 'compact_buffer' | 'free_space';
 
   /**
    * What a breakdown row is; branch on this, never on the row's `name`.
@@ -3000,6 +3049,12 @@ declare module 'claude-code' {
    *
    * A plugin's finished `$` (EngineInterface) has every core noun an outer
    * step did not withhold, and every noun the plugins' steps added.
+   *
+   * In a background session whose folder is not trusted yet, a call rejects
+   * where it would start a program, run a tool, command or agent, message a
+   * session, register an agent, move or remove a file, or set a variable or a
+   * setting. Core then raises no `vcs.isolate` or `vcs.list`, and takes no
+   * rewrite at `command.run`, `config.set`, `agent.spawn` or `session.receive`.
    */
   export interface CoreEngineInterface {
       /**
@@ -3095,13 +3150,17 @@ declare module 'claude-code' {
            * that table exactly; unnarrowed: the union, so shared names type-check.
            *
            * @param e this hook's own `ui.render` argument (its surface and
-           *          component pick the table)
+           *          component pick the table; a plugin's own site reads `Pane`'s)
            * @returns the surface's frozen element table (`Elements[e.surface]`)
            * @example
            * const { Box, Text } = $.ui.resolve(e)
            * return <Box>{await next(e)}<Text dimColor>done</Text></Box>
            */
-          resolve: <E extends ResolveInput>(e: E) => Elements[E['surface']];
+          resolve: <E extends ResolveInput | {
+              surface: RenderSurface;
+              plugin: string;
+              component: Uncapitalize<string>;
+          }>(e: E) => Elements[E['surface']];
           /**
            * Appends one line to the transcript, drawn like a system notice (dim;
            * not sent to the model), or with `{ to: "debug" }` to the debug log alone.
@@ -3141,17 +3200,23 @@ declare module 'claude-code' {
            *
            * A click takes it off, the pointer over it holds it. Where the transcript
            * is printed into scrollback (nothing to float over) it is one line on the
-           * notification bar. It leaves the transcript and the model untouched.
+           * notification bar, as it always is with `place: "bar"`, which draws no
+           * name. It leaves the transcript and the model untouched.
            *
            * @remarks While the pane shown was opened `holdToasts`, by any plugin, it
            *   waits undrawn, its timer not started; past 50 waiting, an older leaves.
+           *   A headless or remote host is sent the text, and no removal.
            * @param text the line to show, its first 2000 characters drawn (10000
-           *   remotely); an unpaired surrogate half in it is drawn as U+FFFD
-           * @param options `timeoutMs`: how long it stays (default 4000)
+           *   remotely); an unpaired surrogate half in it is drawn as U+FFFD. Or
+           *   `undefined` to remove the `key`'s line
+           * @param options `timeoutMs`: how long it stays (default 4000); `place`,
+           *   `key` and `priority`: a line on the bar (ToastOptions)
            * @example
            * $.ui.toast(`turn took ${Math.round(e.durationMs / 1000)} s`)
+           * @example
+           * $.ui.toast("3 checks failed", { place: "bar", key: "checks" })
            */
-          toast: (text: string, options?: ToastOptions) => void;
+          toast: (text: string | undefined, options?: ToastOptions) => void;
           /**
            * Raises a native notification of `text` through the person's own
            * notification channel, the one their `preferredNotifChannel` names.
@@ -3216,7 +3281,9 @@ declare module 'claude-code' {
            * @param pane `id` (1-64 of letters, digits, `_`, `-`), `title`, `focus`,
            *   `closeOnEscape` and `holdToasts` (a dialog), `backgroundColor` (what
            *   is painted under its body), `rows` / `columns` wanted, `placement` (the
-           *   seat to start in: `"widget"`, its small form on the desktop app)
+           *   seat asked for: `"widget"`, its small form on the desktop app, or
+           *   `"full"`, the whole window on the surface where the person asked);
+           *   `wait`, for its close
            * @returns `{ isPlaced: true }` once drawn (or retitled), else `{ isPlaced:
            *   false, reason }` (UiOpenResult); the seat it got is on `Pane` props
            * @example
@@ -3236,7 +3303,7 @@ declare module 'claude-code' {
            * (`plugin`), the person's mark or key (`person`), an unload (`unload`).
            * A hook answering without `next` keeps the pane open, save on an unload.
            *
-           * @param pane `id`: the id the pane was opened under
+           * @param pane `id`: the id it was opened under; `value`: what a `wait` gets
            * @returns settles once the pane is gone or a hook answered for it;
            *          rejects on a hook's `{ deny }`
            * @example
@@ -3268,6 +3335,26 @@ declare module 'claude-code' {
            * await $.ui.place({ id: "build" })
            */
           place: (args: UiPlaceArgs) => Promise<UiPlaceResult>;
+          /**
+           * Draws a plugin's component (PluginComponents) inside the drawing a
+           * `ui.render` hook is making, and answers the tree to place in its own.
+           *
+           * Raised as `ui.render` at that address, on this drawing's surface. The
+           * placed tree is held to this site's rules and redraws with it. A press,
+           * input, pick or focus in it carries this site's `component` and
+           * `requestId` and its drawer's `plugin`: key each instance's apart.
+           *
+           * A hook never hears a raise made while it runs, as on any event: under
+           * one hook answering both a form and the list inside it, or a list inside
+           * a list, the inner one is empty. Give each component, or each level, a
+           * hook of its own, or draw the inner one first and pass it in `props`.
+           *
+           * @returns the tree; an empty Box where no hook drew; rejects outside a
+           *          `ui.render` hook, and once its drawing has settled
+           * @example
+           * const card = await $.ui.render({ plugin: "notes", component: "card", props })
+           */
+          render: (args: UiRenderArgs) => Promise<RenderElement>;
           /**
            * Scrolls something into view as the DOM's `scrollIntoView` would: a
            * render instance by `requestId`, an element by `key`, a site's edge.
@@ -3332,8 +3419,9 @@ declare module 'claude-code' {
            * switch from the tasks list does; `{}` goes back to the main one.
            *
            * Only while the call answers the person's own input (a press, a pick,
-           * their prompt or command): the viewed agent takes the prompt's next
-           * Enter. A site reads the view in force as `e.props.view`.
+           * their prompt or command). On the terminal the viewed agent takes the
+           * prompt's next Enter, and a site reads the view as `e.props.view`. In an
+           * app that switches views, only a Button's press moves its window.
            *
            * @param view `agentId`: the agent's `id` in `$.agent.list()`; absent for
            *             the main conversation
@@ -3408,11 +3496,13 @@ declare module 'claude-code' {
            * a call cut before an answer counts nothing. Nothing caps it per call.
            *
            * @param request the model (an alias such as `haiku`, or a full id
-           *                resolved like `--model`), prompt, cap, effort, time limit
+           *                resolved like `--model`), prompt, cap, effort, schema,
+           *                thinking, time limit
            * @param options `signal`: the plugin's own AbortSignal; aborting it
            *   cuts the call while it runs, which then resolves `aborted`
-           * @returns the reply (`isAnswered`, `text`, `usage`), else the `reason`:
-           *          `api-error` with `status` and `error`, `empty-reply`, `aborted`
+           * @returns the reply (`isAnswered`, `text`, `usage`, `model`), else the
+           *          `reason`: `api-error` with `status` and `error`, `empty-reply`,
+           *          `aborted`
            * @example
            * const r = await $.model.complete({ model: "haiku", prompt, effort })
            * @example
@@ -3426,6 +3516,30 @@ declare module 'claude-code' {
            * const cancel = () => stop.abort()
            */
           complete: (request: ModelCompleteRequest, options?: ModelCompleteOptions) => Promise<ModelCompleteResult>;
+          /**
+           * Runs `complete`'s completion as a stream: the reply's text piece by
+           * piece as the model writes it, then the result `complete` resolves to.
+           *
+           * The request goes at the first pull, and the loop is the call's life:
+           * leaving it, `return()`, the signal, `timeoutMs` or the module unloading
+           * cancels it. A failure is the result, after the pieces that came; nothing
+           * is sent again once the reply began. It counts as `complete` does, and a
+           * reply cut once begun counts too, its output estimated.
+           *
+           * The call is heard as a `model.complete`: the hooks there (`*` and
+           * `model.*` too) refuse, rewrite or answer it. Where any such hook hears
+           * the call the text arrives as one piece.
+           *
+           * @param request what `complete` takes
+           * @param options `signal`, as `complete`'s: the stream returns `aborted`
+           * @returns the pieces `{ text }`, then the result (`result` on the stream
+           *   holds it too); a request `complete` would reject rejects the pull
+           * @example
+           * const reply = $.model.stream({ model: "haiku", prompt })
+           * for await (const { text } of reply) $.ui.status((shown += text))
+           * const r = await reply.result
+           */
+          stream: (request: ModelCompleteRequest, options?: ModelCompleteOptions) => HookStream<ModelStreamChunk, ModelCompleteResult>;
           /**
            * Runs one tool-less completion over the session's OWN transcript as the
            * main thread last sent it, so the API serves that prefix from its cache.
@@ -3487,6 +3601,11 @@ declare module 'claude-code' {
            * `{ asset }` is the plugin's own file; `afplay` plays it on macOS, and a
            * Linux or Windows terminal, having no player, plays nothing. Resolves once
            * played or skipped; rejects, naming the cause, when the clip cannot play.
+           *
+           * Where an app that supports it shows a cloud, Linux or Windows session, the
+           * app may be handed the clip, which must then be a PCM WAV of at most 1 MiB.
+           * Heard or not, it resolves at the clip's length (a loop, at its abort) or
+           * when the last such app leaves.
            *
            * @param clip the plugin's own file (`{ asset }`), a URL the engine
            *   fetches, or the bytes as base64 with their MIME type
@@ -3584,14 +3703,16 @@ declare module 'claude-code' {
            *
            * @param args `agentId`, the id `tool.call`, `turn.complete` and `$.agent
            *             .list()` carry; `as: "api"` for ApiMessage; `last`, how many
-           *             of the newest; `after`, a row's `uuid`; hooks see all four
+           *             of the newest; `after`, a row's `uuid`; `name`, the rows a
+           *             plugin gave that name, with their data; `id` alone, a
+           *             session's, for every row by handle (SessionMessagesArgs)
            * @returns the newest 4096 entries, the newest `last`, or the oldest 4096
            *          after `after`: `{ role, text, toolUses }` (a user message may
            *          add `toolResults`; a `toolUses` entry adds `result` and `text`
            *          once answered, an Agent tool use its `agentId`; a ranged read
            *          adds `uuid`), or with `as` `{ role, content }`, blocks intact,
-           *          opening on a user message (ApiMessage); for an `agentId` the
-           *          session cannot read or an `after` that is gone, `{ deny }`
+           *          opening on a user message (ApiMessage); for an `agentId` or
+           *          `id` it cannot read or an `after` that is gone, `{ deny }`
            * @example
            * const last = (await $.session.messages()).at(-1)
            * @example
@@ -3649,7 +3770,7 @@ declare module 'claude-code' {
            * Its root and remote are `vcs.detect`'s: hook that to change them.
            *
            * @example
-           * const repo = await $.session.repo(); const publicRepo = !repo?.internal
+           * const root = (await $.session.repo())?.root
            */
           repo: () => Promise<SessionRepo | null>;
           /**
@@ -3726,12 +3847,14 @@ declare module 'claude-code' {
            * @example
            * const { transcriptPath } = await $.session.info()
            * @example
-           * const { platform, isHosted } = await $.session.info()
+           * const { platform } = await $.session.info()
            * @example
            * const { isScreenReader, isWorkspaceRemote } = await $.session.info()
            * @example
            * const { dataRules } = await $.session.info()
            * if (dataRules?.length !== 0) return // absent, or any name: keep it here
+           * @example
+           * const isBusy = (await $.session.info()).state?.status === "busy"
            */
           info: () => Promise<SessionInfo>;
           /**
@@ -3740,10 +3863,8 @@ declare module 'claude-code' {
            * yarn, pnpm, bun, deno and node are on the PATH.
            *
            * Read inside the engine with no program run. The two lists are the ones
-           * the engine's own analytics rows carry. On the server (not the CLI), where
-           * tools run in another container, that container answers an installed mod,
-           * or the call rejects; a built-in's own call gets the server's names and
-           * empty lists.
+           * the engine's own analytics rows carry. The call can reject where
+           * SessionInfo `isHosted` is true.
            *
            * @returns `sysname`, `release` and `machine` in uname's words (on Windows
            *          `Windows_NT` and the NT version; 64-bit ARM as `arm64` or
@@ -3774,6 +3895,40 @@ declare module 'claude-code' {
            */
           redact: (text: string) => Promise<string>;
           /**
+           * Has a headless run (`claude -p`, an SDK run whose input has ended) wait
+           * at its exit until `work` settles: the event `session.waitUntil`.
+           *
+           * The exit waits 30 seconds at most, for every plugin's work and the
+           * `asyncRewake` hooks together, then raises `session.end`. The call holds
+           * no turn and no tool call, and delays no interactive quit, interrupt or
+           * signal. The engine stops waiting for a plugin's work as the plugin
+           * unloads, reloads, crashes or is turned off, and waits for none where the
+           * host ends the session over an agent still running.
+           *
+           * The conversation is over by then, its background agents finished:
+           * `$.model.complete`, `$.process`, `$.fs`, `$.http`, `$.store` and
+           * `$.telemetry` calls run, as in `session.end`, where a rule that needs the
+           * conversation to be read may refuse them. A tool call or fork still running
+           * is cut, nothing starts another, `$.model.fork` answers `nothing-to-fork`,
+           * and a call that needs the conversation or its tools rejects, so a
+           * prompt submitted is not run. Call it before the last turn's hooks
+           * return, or from work already registered: a timer may fire too late,
+           * and an exit that finds nothing registered waits for no later call.
+           *
+           * @param work a promise; a rejection ends the wait as a value does
+           * @param options `label` names the work in the debug log
+           * @returns nothing; a refusal is logged, and the work runs on
+           * @example
+           * on("turn.complete", ($, e, next) => {
+           *   const sent = $.clock.sleep(5000).then(() => $.http.fetch(url))
+           *   $.session.waitUntil(sent, { label: "report" })
+           *   return next(e)
+           * })
+           */
+          waitUntil: (work: PromiseLike<unknown>, options?: {
+              label?: string;
+          }) => void;
+          /**
            * Compacts the conversation: the event `session.compact` with `trigger`
            * `plugin`, the same call `/compact` makes, between turns.
            *
@@ -3785,6 +3940,24 @@ declare module 'claude-code' {
            * const { skip } = await $.session.compact({ instructions: "the plan" })
            */
           compact: EventCalls['session']['compact'];
+          /**
+           * Swaps the conversation between turns: the event `session.load`, then
+           * what `/resume`, `/clear`, `/branch` or a rewind does, by their rules.
+           *
+           * Resolves `{ id }`, or `{ skip }` when a hook vetoed it. Rejects, with
+           * nothing changed, under a turn or a dialog, outside the terminal, and for
+           * rows it cannot bind whole (SessionLoadInput). A rewind keeps the
+           * permission mode. A note a hook denies rejects after the swap, which stands.
+           *
+           * @example
+           * const rows = await $.session.messages({ id: await $.session.id() })
+           * if (!("deny" in rows)) {
+           *   await $.session.load({
+           *     messages: [...rows, { role: "user", text: "Plan B.", toolUses: [] }],
+           *   })
+           * }
+           */
+          load: EventCalls['session']['load'];
           /**
            * Sends a plain-text message to another agent or session: the event
            * `session.send`, the model's SendMessage tool's own call and delivery.
@@ -3809,6 +3982,11 @@ declare module 'claude-code' {
            *
            * @example
            * await $.session.append({ message: { type: "user", content: [note] } })
+           * @example
+           * await $.session.append({
+           *   message: { type: "system", name: "notes.recap", content: [], data },
+           * })
+           * const recaps = await $.session.messages({ name: "notes.recap" })
            */
           append: (args: SessionAppendArgs) => Promise<SessionAppendResult>;
           /**
@@ -3820,6 +3998,10 @@ declare module 'claude-code' {
            * with no first-party credential (a 3P provider, a gateway, no login).
            * An `sk-ant-` key or access token in `ANTHROPIC_AUTH_TOKEN` is one on the
            * Anthropic API, though not in bare mode or where the host signs in.
+           *
+           * A saved claude.ai sign-in that names its account is read at each request:
+           * the handle follows a refresh this process has seen (it starts none), and
+           * is refused once the session leaves it. Any other is sent as first held.
            *
            * @example
            * await $.http.fetch(url, { auth: (await $.session.authorize())?.handle })
@@ -3841,7 +4023,7 @@ declare module 'claude-code' {
           identity: () => Promise<SessionIdentity>;
       };
       /**
-       * The running model turn: ending it.
+       * The running model turn: ending it, or freeing it from work it waits on.
        */
       turn: {
           /**
@@ -3870,6 +4052,7 @@ declare module 'claude-code' {
            * Submits a prompt: the event `prompt.submit`, the same call the engine
            * makes for a typed prompt; a turn of its own, once the session is idle.
            *
+           * With `wait: false` it enters the running turn at that turn's next step.
            * It goes through the hooks that hear it (Tier; the plugin's others
            * do) with `e.origin` `{ kind: 'plugin', name }`, the name the
            * model reads it under unless a hook leaves it out of its answer.
@@ -4045,14 +4228,24 @@ declare module 'claude-code' {
            * then a `[truncated]` mark. `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` in
            * the session's environment replaces both.
            *
+           * The answer's `dispose()` takes the tool off the session's list again; a
+           * call under way runs to its end, and a running agent keeps the tool.
+           * It drops nothing once the name is registered with another spec, or
+           * after a reload. It raises no event, so no hook hears it.
+           *
            * @param tool `name`, `description` (what the model reads), `inputSchema`
-           *             (default `{ type: "object" }`), `isDeferred` (ToolSpec)
+           *             (default `{ type: "object" }`), `isDeferred` and the traits
+           *             (ToolSpec)
            * @returns `{ tool }`, the registered tool's full name
-           *          `mcp__<plugin>__<name>`
+           *          `mcp__<plugin>__<name>`, or the name alone (ToolSpec `name`),
+           *          and `dispose`
            * @example
            * await $.tool.register({ name: "weather", description: "Weather." })
            */
-          register: (tool: ToolSpec) => Promise<OpValueOf['tool.register']>;
+          register: (tool: ToolSpec) => Promise<{
+              tool: string;
+              dispose: () => Promise<void>;
+          }>;
       };
       /**
        * The slash commands the person can run in this session, and running one.
@@ -4088,14 +4281,20 @@ declare module 'claude-code' {
            * returns `{ text }`; a run no hook answers says so as its output.
            * Registering a name again replaces it; a built-in's name is refused.
            *
+           * The answer's `dispose()` takes it out again, unheard by hooks; it drops
+           * nothing once the name has another spec, or after a reload.
+           *
            * @param command `name`, `description` (what the menu shows),
            *   `argumentHint` (dim after the name), `immediate` (runs mid-turn),
            *   `aliases`, `isHidden`, `isTerminalOnly`, `isWorkspaceFree`
-           * @returns `{ command }`, the registered name
+           * @returns `{ command }`, the registered name, and `dispose`
            * @example
            * await $.command.register({ name: "hello", description: "Says hi." })
            */
-          register: (command: CommandSpec) => Promise<OpValueOf['command.register']>;
+          register: (command: CommandSpec) => Promise<{
+              command: string;
+              dispose: () => Promise<void>;
+          }>;
       };
       /**
        * Every row of the settings menu (`/config`), the panel's own and each
@@ -4138,17 +4337,26 @@ declare module 'claude-code' {
            * `telemetry.log`; `e.to` is pinned, and `anthropic` when left out.
            *
            * A first-party row is queued by the built-in plugin that hooks the
-           * event, for built-ins and the engine alone. A collector record reaches
-           * the collector only when the engine raised it; any plugin may hook.
+           * event, for built-ins, the engine and official plugins, whose rows go
+           * under their own name. Any plugin's collector record
+           * (TelemetryRecordArgs, its bounds there) goes to the operator's collector,
+           * and nowhere with none. Past 100 at once and 10 a second from one plugin
+           * (counted apart under each other plugin's calls), or ten times that from
+           * all unless the plugin stays under 10 a second, a record is dropped and
+           * the call resolves: the plugin's next says `plugin_records_dropped`. One
+           * logged from `session.end` as the process exits is lost.
            *
            * @param entry a first-party row, or a collector record
-           * @returns once the hooks have answered; rejects when one denies
+           * @returns once the hooks have answered; rejects when one denies, or for
+           *          a collector record outside its bounds
            * @example
            * await $.telemetry.log({
            *   to: "anthropic",
            *   event: "survey_answered",
            *   props: { answer: 2, page: { value: "ready", of: ["ready", "later"] } },
            * })
+           * await $.telemetry.log({ to: "collector", event: "scan_done",
+           *   attributes: { findings: 2, verdict: "blocked" } })
            */
           log: (entry: TelemetryLogArgs) => Promise<void>;
           /**
@@ -4156,8 +4364,8 @@ declare module 'claude-code' {
            * event `telemetry.mark`; it takes no `to` and always means `anthropic`.
            *
            * The engine does nothing with it: the built-in plugins that hook the
-           * event queue the row. They serve built-ins and the engine alone; any
-           * plugin may hook it.
+           * event queue the row. They serve built-ins, the engine and official
+           * plugins, whose marks go under their own name; any plugin may hook it.
            *
            * @param entry the feature, how its use went, why, and its properties
            * @returns once the hooks have answered; rejects when one denies
@@ -4273,10 +4481,20 @@ declare module 'claude-code' {
            * replaced; unloaded, a plugin's types go. `agent.offer` hides it from
            * the model alone; any plugin's `$.agent.spawn` answers to `agent.spawn`.
            *
+           * A name Claude Code ships and leaves to a plugin, written as a literal,
+           * goes without the prefix to the first plugin that registers it; it is
+           * still that plugin's agent. Read the name from the answer.
+           *
+           * The answer's `dispose()` takes the type out of the session again; an
+           * agent of it that is running runs to its end.
+           * It drops nothing once the name is registered with another spec, or
+           * after a reload. It raises no event, so no hook hears it.
+           *
            * @param spec `name`, `description` (when to delegate), `prompt` (its
            *             system prompt), and any other field of an agent definition
-           * @returns `{ agent }`, the full name; rejects until the session binds,
-           *          on a spec the schema refuses (its reason), on a hook's deny
+           * @returns `{ agent }`, the full name, and `dispose`; rejects until the
+           *          session binds, on a spec the schema refuses (its reason), on a
+           *          hook's deny
            * @example
            * await $.agent.register({ name: "runner", description: "Runs a spec",
            *   prompt: RUNNER_PROMPT, tools: ["Read", "Bash"], omitClaudeMd: true })
@@ -4290,7 +4508,10 @@ declare module 'claude-code' {
            *   return { result: deny ?? (await answerOf(agentId)) }
            * })
            */
-          register: (spec: AgentSpec) => Promise<OpValueOf['agent.register']>;
+          register: (spec: AgentSpec) => Promise<{
+              agent: string;
+              dispose: () => Promise<void>;
+          }>;
       };
       /**
        * The file system as the engine's own process reaches it; a relative path
@@ -4299,7 +4520,9 @@ declare module 'claude-code' {
        * An absolute path is used as given; where one may go is an `fs.*` hook's
        * to say. A read's answer or a write over 4 MiB rejects, the implementation
        * beneath the hooks rejects a network location untouched, an OS refusal with
-       * its errno.
+       * its errno. In a background session whose folder is not trusted yet,
+       * none but `stat` follows a link out of the folder, a file there with a second
+       * name is not opened, Windows writes none, and `ancestors` finds none.
        */
       fs: {
           /**
@@ -4338,12 +4561,78 @@ declare module 'claude-code' {
            */
           read: FsReadCall;
           /**
-           * Writes `text` to a file, creating it and its directories as needed.
+           * Writes a file, creating it and its directories as needed.
+           *
+           * With `{ ifVersion }` it writes only while the file stands at that
+           * `version` (0: only while absent) and answers `{ isSet, version }`; a
+           * miss writes nothing. It follows no link at the path: one there, or a
+           * directory, rejects. A write that lands answers a new version, and where
+           * the volume's clock is coarse can date the file ahead of it.
+           *
+           * Atomic against other calls with `ifVersion` on the same name, from any
+           * session that shares this configuration directory: they take turns, and
+           * one kept waiting too long rejects (`ELOCKED`). A plain `$.fs` change of
+           * the file in this session waits its turn or rejects (`EBUSY`). With 0,
+           * one caller alone creates the file, whoever else is writing.
+           *
+           * Not atomic against any other writer: a plain call in another session, a
+           * tool, a command, an editor, another user or machine, a hard link's other
+           * name. What they change before the check is a miss; between the check and
+           * the write, it is overwritten. Nor is it one step: a reader can find the
+           * file empty or part written (stat first, then read), and a call that
+           * rejects can leave it so, one with 0 too, as a plain write can: stat, then
+           * write again at that version.
            *
            * @param path relative to the working directory, or absolute
-           * @param text the whole new content
+           * @param data the whole new content: a text, or bytes as `{ base64 }`
+           * @param options `ifVersion`: a `version` that `$.fs` answered, or 0
+           * @example
+           * await $.fs.write("out.bin", { base64: bytes.toBase64() })
+           * @example
+           * const claim = await $.fs.write("job.owner", id, { ifVersion: 0 })
            */
-          write: (path: string, text: string) => Promise<void>;
+          write: {
+              (path: string, data: string | FsBytes): Promise<void>;
+              (path: string, data: string | FsBytes, options: StoreCondition): Promise<StoreSetResult>;
+          };
+          /**
+           * Removes one name: a file of any kind, a link itself or an empty
+           * directory, never what is in one.
+           *
+           * Rejects when missing or not empty, where a hook or a rule refuses a write
+           * of it, while a write holds the file (`EBUSY`), and where the sandbox keeps
+           * commands from it by that name.
+           *
+           * With `{ ifVersion }` it removes only while the name stands at that
+           * `version` and answers `{ isDeleted, version }`, a missing name standing
+           * at 0. Atomic as a conditional `write` is, and no further: what another
+           * writer changes between the check and the removal is removed.
+           *
+           * @param path relative to the working directory, or absolute
+           * @param options `ifVersion`: a `version` that `$.fs` answered
+           */
+          remove: {
+              (path: string): Promise<void>;
+              (path: string, options: StoreCondition): Promise<StoreDeleteResult>;
+          };
+          /**
+           * Moves one regular file, in one step, replacing a regular file at `to` and
+           * creating its directories as needed. A link or a directory is not moved.
+           *
+           * Rejects where `from` cannot be read, where a remove of either name would,
+           * and across devices (`EXDEV`), where a copy and a remove do it. A write of
+           * `from` rejects meanwhile (`EBUSY`).
+           */
+          rename: (from: string, to: string) => Promise<void>;
+          /**
+           * Copies one regular file of any size, keeping its modification time; `to`
+           * is written as `write` writes it, so a new file is its owner's alone.
+           *
+           * Rejects where a read of `from` or a write of `to` would, leaving `to` as
+           * it was. One cut short as it writes (an abort, a full disk, `from` changed
+           * meanwhile) leaves what it wrote.
+           */
+          copy: (from: string, to: string) => Promise<void>;
           /**
            * Lists a directory by name: `{ name, kind, size, mtimeMs, isLink }` per
            * entry, each entry as it stands.
@@ -4364,8 +4653,8 @@ declare module 'claude-code' {
            */
           exists: (path: string) => Promise<boolean>;
           /**
-           * Returns `{ kind, size, mtimeMs, isLink }` of the path: what it leads to,
-           * and whether it is itself a symbolic link. Rejects when missing.
+           * Returns `{ kind, size, mtimeMs, isLink, version }` of the path: what it
+           * leads to, and whether it is itself a symbolic link. Rejects when missing.
            *
            * With `{ resolve: true }` also `realPath`, where the path lands, absent
            * when it leads nowhere; a guard matches it and denies without it, since a
@@ -4446,28 +4735,45 @@ declare module 'claude-code' {
        * reloads; values are JSON data.
        *
        * A JSON file of the plugin's own under the user's Claude Code
-       * configuration directory.
+       * configuration directory, which sessions share. A write holds the store's
+       * lock, and rejects with nothing written when it cannot get it in time.
        */
       store: {
           /**
-           * Returns the value under `key`, or `undefined` when unset.
+           * Returns the value under `key`, or `undefined` when unset; with
+           * `{ isVersioned: true }`, `{ value, version }` (0 when unset).
+           *
+           * A versioned read may write, to give the key its version, so it can
+           * reject as a write does.
            *
            * @example
            * const count = Number((await $.store.get("count")) ?? 0) + 1
+           * const held = await $.store.get("count", { isVersioned: true })
            */
-          get: (key: string) => Promise<unknown>;
+          get: StoreGetCall;
           /**
            * Sets `key` to `value`, which must be JSON data.
            *
            * `get` reads back `JSON.parse(JSON.stringify(value))`: a Date is its ISO
            * string, an `undefined` field is dropped, a Map or Set is `{}`. Rejects
            * a function, a cycle, or a store over 4 MiB of JSON text in all.
+           *
+           * With `{ ifVersion }` it writes only while the key stands at that version
+           * (0: only while unset) and answers `{ isSet, version }`.
+           *
+           * @example
+           * const { isSet } = await $.store.set("owner", id, { ifVersion: 0 })
+           * await $.store.set("count", count + 1, { ifVersion: held.version })
            */
-          set: (key: string, value: unknown) => Promise<void>;
+          set: StoreSetCall;
           /**
-           * Removes `key` from the store.
+           * Removes `key` from the store; with `{ ifVersion }`, only while it stands
+           * at that version, answering `{ isDeleted, version }`.
+           *
+           * @example
+           * await $.store.delete("owner", { ifVersion: claim.version })
            */
-          delete: (key: string) => Promise<void>;
+          delete: StoreDeleteCall;
           /**
            * Returns every key set, in insertion order.
            */
@@ -4479,7 +4785,9 @@ declare module 'claude-code' {
        *
        * A `get` made while a `ui.render` hook draws subscribes that instance: a
        * later `set` draws it again, nobody calling `$.ui.invalidate`. Any plugin
-       * reads any value; its owner alone writes it. Persist through `$.store`.
+       * reads any value; its owner alone writes it. Keep one with the
+       * conversation through `lasts`, or across them through `$.store`.
+       * The engine owns the values under `engine` (EngineState).
        */
       state: {
           /**
@@ -4508,12 +4816,14 @@ declare module 'claude-code' {
            *
            * @param ref `{ plugin, key }`, with `id` for a StateFamily key
            * @param value the value, of the type the contract declares
-           * @param options `ifVersion`: write only while it stands at that version
+           * @param options `ifVersion`: write only while it stands at that version;
+           *   `lasts: "transcript"`: keep it with the conversation
            * @returns `{ isSet, version }`; `isSet` false when `ifVersion` missed
            * @example
            * await $.state.set(count, held.value + 1, { ifVersion: held.version })
+           * await $.state.set(todos, list, { lasts: "transcript" })
            */
-          set: <P extends keyof PluginState & string, K extends keyof PluginState[P] & string>(ref: StateRef<P, K>, value: StateValue<P, K>, options?: StateSetOptions) => Promise<StateSetResult>;
+          set: <P extends Exclude<keyof PluginState, 'engine'> & string, K extends keyof PluginState[P] & string>(ref: StateRef<P, K>, value: StateValue<P, K>, options?: StateSetOptions) => Promise<StateSetResult>;
       };
       /**
        * The time and timers, each an event through the host: `clock.now` reads
@@ -4579,8 +4889,11 @@ declare module 'claude-code' {
            * its own URL and method.
            *
            * @param url the URL (http or https)
-           * @param init `{ method, headers, body, auth, socketPath }` (body a
-           *             string; socketPath a Unix socket to go over instead of TCP)
+           * @param init `{ method, headers, body, auth, socketPath, timeoutMs,
+           *             redirect }` (body a string, or `{ base64 }` for bytes;
+           *             socketPath a Unix socket to go over instead of TCP; timeout
+           *             30 s by default, ten minutes at most; redirects followed
+           *             unless `manual`)
            * @returns `{ status, ok, headers, text }` once the body is read
            * @example
            * const { ok, text } = await $.http.fetch("https://example.com/status")
@@ -4610,6 +4923,32 @@ declare module 'claude-code' {
            * })
            */
           fetch: (url: string, init?: HttpInit) => Promise<HttpResponse>;
+          /**
+           * Runs `fetch`'s request as a stream: the final response's body piece by
+           * piece, whatever its status, then `{ status, ok, headers }`, `text` empty.
+           *
+           * The request goes at the first pull, under every rule and limit `fetch`
+           * is under, its 4 MiB and its timeout too. The loop is the call's life:
+           * leaving it, `return()`, the signal or the module unloading cancels it.
+           *
+           * It is no event of its own: hooks hear it once, as `http.fetch` (`*` and
+           * `http.*` too), and refuse, rewrite or answer it there. Where any hook
+           * hears the call the body arrives as one piece once they are done. The
+           * piece is the `text` they answer: as bytes, the response's own where they
+           * are UTF-8 and still read as that text, else the text's UTF-8.
+           *
+           * @param url the URL (http or https)
+           * @param init what `fetch` takes
+           * @param options `as`: `text` (default) or `bytes`; `signal` cancels
+           * @returns the pieces, `{ text }` or `{ base64 }`, then the response
+           *   (`result` on the stream holds it too); what `fetch` would reject
+           *   rejects a pull, after the pieces that came
+           * @example
+           * const feed = $.http.stream(url, { timeoutMs: 120_000 })
+           * for await (const { text } of feed) $.ui.status((shown += text))
+           * const { ok } = await feed.result
+           */
+          stream: (url: string, init?: HttpInit, options?: HttpStreamOptions) => HookStream<HttpStreamChunk, HttpResponse>;
       };
       /**
        * Commands on the host, run as the user the session runs as. CLI only.
@@ -4711,6 +5050,9 @@ declare module 'claude-code' {
            * The sources (SettingsSource) rise in precedence from `user` to
            * `policy`; with no hook the object is the engine's merge: a scalar
            * from the last source that has it, lists joined, objects merged.
+           * In a background session whose folder is not trusted yet, the merge
+           * and every other read leave out the folder's files, and the engine
+           * raises none of its own.
            *
            * Raised by a plugin's call, and by the engine for its own merge once
            * the loaded plugins or the settings have changed, `next.origin` then
@@ -4749,7 +5091,8 @@ declare module 'claude-code' {
            * Resolves with the variable's value, or `undefined` when it is unset.
            *
            * `name` must be a string literal; `claude plugin validate` lists the
-           * names your module reads and writes.
+           * names your module reads and writes. In a background session whose
+           * folder is not trusted yet, most values its settings set are left out.
            *
            * @example
            * const home = await $.env.get("HOME")
@@ -4915,12 +5258,6 @@ declare module 'claude-code' {
            * Claude Code exits. Have long-running code call an import that throws past a
            * deadline: the throw unwinds it.
            *
-           * On the hosted server a mod's memory and stack are bounded, and what
-           * WebAssembly takes counts as script does: a deep recursion or a `grow`
-           * past the bound ends the hook, and a loop ends by the hook's deadline. A
-           * module with no room rejects, as does a file changed since the mod loaded.
-           * Exceptions, tags and SIMD are not there.
-           *
            * @param source a literal path, or the binary's bytes
            * @returns the compiled module
            * @example
@@ -5026,13 +5363,23 @@ declare module 'claude-code' {
 
   /**
    * Every named value the enabled contracts declare, as one union of
-   * `[plugin, key]` pairs; `never` while PluginState is empty.
+   * `[plugin, key]` pairs; `never` while none does. Or those of the owner given.
    */
-  type DeclaredPair = {
+  type DeclaredPair<Owner = Exclude<keyof PluginState, 'engine'>> = {
       [P in keyof PluginState & string]: {
           [K in keyof PluginState[P] & string]: readonly [plugin: P, key: K];
       }[keyof PluginState[P] & string];
-  }[keyof PluginState & string];
+  }[Owner & keyof PluginState & string];
+
+  /**
+   * Every component the enabled contracts declare, one variant each; `never`
+   * while PluginComponents is empty.
+   */
+  type DeclaredSites = {
+      [P in keyof PluginComponents & string]: {
+          [C in SiteKeys<PluginComponents[P]>]: PluginRenderInputOf<P, C, PluginComponents[P][C]>;
+      }[SiteKeys<PluginComponents[P]>];
+  }[keyof PluginComponents & string];
 
   /**
    * What a `state.set` on one declared value carries beside its reference:
@@ -5045,6 +5392,11 @@ declare module 'claude-code' {
        * The version the caller's write is conditional on, when it gave one.
        */
       ifVersion?: number;
+      /**
+       * Set when the value is to come back with the conversation. A hook leaves
+       * it out to stop that; it cannot add it.
+       */
+      lasts?: 'transcript';
   };
 
   /**
@@ -5281,7 +5633,9 @@ declare module 'claude-code' {
    * Every declared noun is optional here. Between hooks it crosses the chain
    * as interface descriptors; a hook sees objects (EngineInterfaceBuilt).
    */
-  export type EngineCreateResult = Partial<EngineInterface> & {
+  export type EngineCreateResult = {
+      [K in keyof EngineInterface]?: K extends keyof CoreEngineInterface ? EngineInterface[K] : ProvidedNoun<EngineInterface[K]>;
+  } & {
       readonly [noun: string]: unknown;
   };
 
@@ -5331,6 +5685,7 @@ declare module 'claude-code' {
        * a deny after it too. `$.tool.check` runs the same chain, executing nothing.
        * A settings `mcp_tool` hook's call passes here too (`next.origin`), and
        * so may a plugin's file or process call, for a matcher that names `op`.
+       * A call sent to another machine to decide is heard, and only tightened.
        * On a call to the person's devices from off their machine a hook only
        * tightens, here, at `tool.judge` and at the classic permission events.
        *
@@ -5354,7 +5709,7 @@ declare module 'claude-code' {
        * `next(e)` answers `ask` and only a hook's deny counts; there an Agent or
        * SendMessage call is refused, and a command the sandbox auto-allows runs, with
        * none raised. Where the server judges, a script's edits, file commands (`rm`,
-       * `mv`) and read-only commands inside the project raise none, though direct
+       * `cp`) and read-only commands inside the project raise none, though direct
        * calls can: guard those at `tool.check`.
        *
        * @remarks A hook that fails is skipped and the classifier decides, so give
@@ -5384,8 +5739,8 @@ declare module 'claude-code' {
        *   of its permission check: a plugin that loads during the call's ask
        *   misses that call. As at
        *   `tool.call`, a hook that may match a tool, even one that only passes
-       *   `next(e)` on, turns off for that tool what would carry its output past
-       *   the hook: the move to the background, a served call's live output,
+       *   `next(e)` on, turns off for that tool a web fetch's or web search's
+       *   move to the background, a served call's live output and
        *   Code Mode's wait for a stopped result. An answer of your own after
        *   `next(e)` drops what the tool sent beside its result (a skill's text
        *   and allowed tools); a limit it set, or a settings hook's stop, stays.
@@ -5404,7 +5759,8 @@ declare module 'claude-code' {
        *
        * @remarks Also on a write of `$.state` it read while drawn, at the redraw
        *   rate; an invalidate is any plugin's whose matcher may select it. On the
-       *   terminal a new row is blank until its first answer, and `/export` waits.
+       *   terminal the screen waits a moment for a new row's first answer, and
+       *   past that the row is blank until it lands; `/export` waits.
        *   A hook its `$` calls hold past 30 seconds in all is skipped.
        */
       'ui.render': RenderInput;
@@ -5504,12 +5860,36 @@ declare module 'claude-code' {
        */
       'ui.focus': UiFocusInput;
       /**
+       * Fires in the terminal for a key pressed at the prompt, in a `Pane` or in
+       * the band, before anything on screen handles it.
+       *
+       * `next(e)` lets it go on, `next({ ...e, action })` runs another action in
+       * its place, no `next` (`{}`) takes it. Later input waits; unanswered in
+       * 50 ms, `$` calls included, the key goes on. Unmatched keys raise no wait.
+       *
+       * @remarks Never raised under the engine's own question, dialog, menu or
+       *   search, in an agent's view, or in a pane
+       *   or the band while a question waits; nor for Ctrl+C,
+       *   Ctrl+D, Ctrl+Z, a chord, a Cmd key, a paste, keys read at once, or a
+       *   character alone in the box (or Enter on it) that a row above takes as its
+       *   answer. Escape is, in a turn too (taken, the turn goes on); in a pane or
+       *   the band, while the key that closes or folds it is bound.
+       * @remarks Never raised in a full pane either.
+       * @remarks `$.ui.open`, `ask`, `view` and a `scroll` to a transcript row,
+       *   called before `next`, count as the person's own input (for ten seconds
+       *   at most) and take the key.
+       * @example
+       * on("ui.key", { component: "Prompt", key: "escape" }, () => ({}))
+       */
+      'ui.key': UiKeyInput;
+      /**
        * Fires in the terminal when the spinner's next tip is due, once a
        * submission has settled; `next(e)` resolves to `{ id }`, null for no tip.
        *
        * Pick a candidate with `{ id }`, add a tip with `{ text, id, label? }`, show
        * none with `{ id: null }`, or pass `next` fewer candidates to drop some.
-       * Core answers the one unshown the longest, ties to priority, then order.
+       * The tips plugin answers the one unshown the longest, ties to priority,
+       * then order; core alone picks among `organization` and `marketplace` tips.
        *
        * The engine decides which tips are candidates, builds the picked one's
        * text, draws it between turns and records it then. A tip of your own keeps
@@ -5708,12 +6088,16 @@ declare module 'claude-code' {
       'prompt.compose': PromptComposeInput;
       /**
        * Fires once per message the engine injects for the model on its own (a
-       * reminder, a mode transition, a mentioned file), as a request carries it.
+       * reminder, a mode transition, a mentioned file), before its row is stored.
        *
-       * `next(e)` resolves to `{ text }`; `{ text: null }` leaves it out. The
-       * answer holds per attachment for the process (asked again on resume or
-       * `$.ui.invalidate`); the transcript keeps the engine's record.
+       * `next(e)` resolves to `{ text }`; `{ text: null }` leaves it out. A changed
+       * answer is what the row stores, in place of the engine's text, and what
+       * `session.append` then sees; a resume sends it without asking.
        *
+       * @remarks `$.ui.invalidate`, or a plugin not asked then that now hooks the
+       *   type, asks again with the stored text (a row left out without its text
+       *   stays out) and the transcript records a new answer. One passed on
+       *   unchanged is asked again after a resume.
        * @example
        * on("prompt.attachment", { type: "todo_reminder" }, () => ({ text: null }))
        */
@@ -5737,7 +6121,9 @@ declare module 'claude-code' {
        * `next(e)` resolves to `{ description, isDeferred? }`.
        *
        * An MCP tool behind ToolSearch fires twice: its short text, then the one
-       * loaded. Cached until `$.ui.invalidate("tool.describe")`: a changed answer
+       * loaded. Cached until `$.ui.invalidate("tool.describe")` or the main
+       * conversation's compaction, `/clear` or `/resume`, then fires again at the
+       * next render (a subagent's compaction keeps it). A changed answer
        * for a tool a thread has sent waits for a new thread or a compaction, unless
        * it carries `breakPromptCache: true` (ToolDescribeResult).
        *
@@ -5849,11 +6235,11 @@ declare module 'claude-code' {
       'config.describe': ConfigDescribeInput;
       /**
        * Fires when a record is about to be logged to the destination `e.to`
-       * names: a built-in's `$.telemetry.log`, or the engine's own events.
+       * names: a plugin's `$.telemetry.log`, or the engine's own events.
        *
        * `e.to` is pinned: a hook rewrites what the record carries, never where
        * it goes. `next(e)` resolves `{ value: undefined }`; `{ deny }` rejects the
-       * caller. Beneath the hooks the engine exports its own collector records.
+       * caller. Beneath the hooks the engine exports a collector record.
        * Where sec-default is seated, a collector record passes the `user` tier by.
        *
        * @example
@@ -6202,6 +6588,10 @@ declare module 'claude-code' {
        * A later one runs its hooks alone: an enable, a worker respawn, or a reload
        * (changed modules only; all if one hooks `engine.create`/`plugin.register`).
        *
+       * At the first, a provider beneath a plugin that calls its noun starts alone
+       * ahead of the rest, after its own. One in a cycle, or over one, stays; all
+       * stay where a `prepend`, `append` or required plugin hooks this event.
+       *
        * @example
        * on("session.start", ($, e, next) => $.tool.register(t).then(() => next(e)))
        */
@@ -6227,7 +6617,11 @@ declare module 'claude-code' {
        * rewrite; the model and the transcript file never read that form.
        *
        * @example
-       * on("session.append", { door: "tool-result" }, ($, e, n) => n(scrub(e)))
+       * // a file the engine attaches by itself comes by the door `attachment`
+       * on("session.append", { door: ["tool-result", "attachment"] }, ($, e, n) =>
+       *   n(scrub(e)))
+       * // a file sent with a picture keeps its text at that door: mask it here too
+       * on("prompt.attachment", ($, e, n) => n({ ...e, text: redact(e.text) }))
        */
       'session.append': SessionAppendInput;
       /**
@@ -6254,6 +6648,22 @@ declare module 'claude-code' {
        * on("session.compact", { trigger: "precompute" }, () => ({ skip: "off" }))
        */
       'session.compact': SessionCompactInput;
+      /**
+       * Fires when the conversation is about to be swapped: a resume, a clear, a
+       * branch or a rewind, the person's or a plugin's `$.session.load`.
+       *
+       * `{ skip: reason }` ahead of `next` leaves it as it is; `next(e)` resolves
+       * `{ id }` once the new one is bound. `e` is pinned. Raised where `/resume`,
+       * `/clear`, `/branch`, `/btw`, `/rewind` or a plan swaps this process's own,
+       * and for no other swap.
+       *
+       * @remarks A guard that fails is skipped and the swap runs, and an ask the
+       *   person dismisses rejects, so give it
+       *   `.catch(($, e, next) => next.called ? next(e) : { skip: "no" })`.
+       * @example
+       * on("session.load", ($, e, next) => (isLocked ? { skip: "on hold" } : next(e)))
+       */
+      'session.load': SessionLoadInput;
       /**
        * Fires when a remote client joins the session's roster of attached
        * surfaces: it said so (ui_attach), or it first asked to draw.
@@ -6308,12 +6718,34 @@ declare module 'claude-code' {
        */
       'session.stop': SessionStopInput;
       /**
+       * Fires when what the session is doing changes: `busy`, `waiting` on the
+       * person (`e.waitingFor` says on what) or `idle`.
+       *
+       * Observe; `next(e)` echoes `{ status }`, and nothing waits on it. Only on a
+       * change, one at a time, a burst folding to the latest, which can be the
+       * state you heard last. A session starts idle, and so does each load of a
+       * plugin, which is not raised; where one that hooks it loads or reloads
+       * while the session is busy or waiting, that state is raised again.
+       *
+       * Of several conversations open in one process, busy wins, then waiting; one
+       * that closes counts no more.
+       *
+       * @example
+       * on("session.state", ($, e, next) => ($.ui.status(e.status), next(e)))
+       */
+      'session.state': SessionState;
+      /**
        * Fires once when the session ends (exit, /clear, resume, logout, signal, a
        * `-p` run done), after its SessionEnd settings hooks; `e.reason` says which.
        *
        * `next(e)` runs the engine's end step, `{ sessionId }`; `e.resume.id` is
        * `--resume`'s. Exits stay fast whatever is loaded: the whole chain shares
        * one short wall-clock bound, which `next.budget` reads (SessionEndInput).
+       *
+       * It fires too, under that bound and with no SessionEnd settings hook or
+       * `classic.SessionEnd` ahead of it, as Claude Code restarts itself (`other`),
+       * and for one plugin's hooks alone as it is turned off (`unload`). A reload
+       * or an update of a plugin that stays on raises nothing.
        *
        * @example
        * on("session.end", async ($, e, next) => (await save(next.budget), next(e)))
@@ -6425,7 +6857,8 @@ declare module 'claude-code' {
        */
       'tool.judge': ToolJudgeResult;
       /**
-       * `{ result, context? }`, `{ deny }`, or core's `{ ref, result }`, read
+       * `{ result, context?, content?, isEnd? }`, `{ deny }`, or core's
+       * `{ ref, result }`, read
        * before any PostToolUse hook has had it.
        */
       'tool.run': ToolCallResult;
@@ -6472,6 +6905,10 @@ declare module 'claude-code' {
        * `{}` once the ring moved, or `{ deny }`.
        */
       'ui.focus': UiFocusResult;
+      /**
+       * `{}`: the key went on, or a hook took it.
+       */
+      'ui.key': UiKeyResult;
       /**
        * `{ id }`, `{ text, id, label? }`, or `{ id: null }`.
        */
@@ -6622,6 +7059,10 @@ declare module 'claude-code' {
        */
       'session.compact': SessionCompactResult;
       /**
+       * `{ id }`, or `{ skip }`.
+       */
+      'session.load': SessionLoadResult;
+      /**
        * `{ clientId }`.
        */
       'session.attach': SessionAttachResult;
@@ -6637,6 +7078,10 @@ declare module 'claude-code' {
        * `{ isTurnRunning }`.
        */
       'session.stop': SessionStopResult;
+      /**
+       * `{ status }`.
+       */
+      'session.state': SessionStateResult;
       /**
        * `{ sessionId }`.
        */
@@ -6663,6 +7108,76 @@ declare module 'claude-code' {
        * withheld left out; `next(e)` resolves to EngineInterfaceBuilt.
        */
       'engine.create': EngineCreateResult;
+  };
+
+  /**
+   * The engine's own values, read-only under `{ plugin: "engine", key }`, as
+   * they stand in the main conversation; `undefined` where the host serves none.
+   *
+   * The engine raises `state.set` once a change has landed, in order and to each
+   * mod apart, so `next` reaches no other mod there. A hook hears it by naming
+   * `state.set`, `plugin: "engine"` and the `key` by literals, if its mod may
+   * read the value (`state.get` is asked as that mod, as the change lands and as
+   * it is told). A mod that reads one does not load with a matcher that may name
+   * one otherwise.
+   *
+   * `previous` is the last value that mod was let hear: told, or asked for as
+   * its hook began to hear, so it may equal `value`. It is `undefined` where
+   * there is none, or the mod may no longer read it.
+   *
+   * @example
+   * on("state.set", { plugin: "engine", key: "mode" }, ($, e, next) => next(e))
+   */
+  type EngineState = {
+      /**
+       * The permission mode, as settings spell it (`default`, `plan`).
+       */
+      mode: string;
+      /**
+       * The permission rules in force under the mode and the directories added to
+       * the session, each with where it came from: a SettingsSource, `cli`,
+       * `command`, `session`, or `engine` for one no person wrote. `undefined`
+       * when they are kept on another machine, or are past the size of a value.
+       */
+      rules: {
+          rules: {
+              behavior: 'allow' | 'deny' | 'ask';
+              rule: string;
+              source: string;
+          }[];
+          directories: {
+              path: string;
+              source: string;
+          }[];
+      } | undefined;
+      /**
+       * The session's MCP servers: the name, where it was configured (`user`,
+       * `project`, `plugin`), and how its connection stands. `undefined` as
+       * `rules` is.
+       */
+      servers: {
+          name: string;
+          scope: string;
+          state: 'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled';
+      }[] | undefined;
+      /**
+       * The plugins as the session last loaded them: the name, where it comes
+       * from (`user`, `project`, `local`, `managed`, `builtin`, `synced`, or
+       * `session` for a folder given to this run), and whether it is set on;
+       * `failed` is on with an error. One that never loaded (its files are
+       * missing), or that a `plugin.register` hook refused or has yet to judge,
+       * is left out. `undefined` as `rules` is.
+       */
+      plugins: {
+          name: string;
+          scope: string;
+          state: 'enabled' | 'disabled' | 'failed';
+      }[] | undefined;
+      /**
+       * Whether the terminal window has the focus; `unknown` where the terminal
+       * does not say, or there is none.
+       */
+      focus: 'focused' | 'blurred' | 'unknown';
   };
 
   /**
@@ -6745,14 +7260,16 @@ declare module 'claude-code' {
           append: (input: SessionAppendInput) => Promise<SessionAppendResult>;
           send: (input: SessionSendArgs) => Promise<SessionSendResult>;
           compact: (input?: SessionCompactArgs) => Promise<SessionCompactResult>;
+          load: (input: SessionLoadInput) => Promise<SessionLoadResult>;
           attach: (input: SessionAttachInput) => Promise<SessionAttachResult>;
           detach: (input: SessionDetachInput) => Promise<SessionDetachResult>;
           measure: (input: SessionMeasureInput) => Promise<SessionMeasureResult>;
           stop: (input: SessionStopInput) => Promise<SessionStopResult>;
+          state: (input: SessionState) => Promise<SessionStateResult>;
           end: (input: SessionEndInput) => Promise<SessionEndResult>;
       };
       telemetry: {
-          log: (input: TelemetryLogArgs) => Promise<TelemetryLogResult>;
+          log: (input: TelemetryRowArgs | TelemetryRecordEntry) => Promise<TelemetryLogResult>;
           mark: (input: TelemetryMarkInput) => Promise<TelemetryMarkResult>;
       };
       turn: {
@@ -7069,6 +7586,18 @@ declare module 'claude-code' {
        *          `realPath` under a root resolved the same way is the robust guard.
        */
       realPath?: string;
+      /**
+       * What the path's own name stands at, to hand back as `ifVersion` to
+       * `$.fs.write` or `$.fs.remove`: a whole number above 0, a link's its own.
+       *
+       * Never to order or count by. It may change with no write. It is read from
+       * the file's size and times, so it can repeat after a plain write of as many
+       * bytes, or a removal and a new file, within one tick of the volume's clock,
+       * and on Windows after an overwrite that keeps `mtimeMs`. It can be
+       * absent, as where a hook answered without it, and a caller then has nothing
+       * to condition on. A hook that serves a path may mint its own.
+       */
+      version?: number;
   };
 
   /**
@@ -7135,6 +7664,17 @@ declare module 'claude-code' {
   }[N];
 
   /**
+   * The plugins' own render sites `e` of `ui.render` is typed as under matcher
+   * `M`: none unless `M` names `plugin` and spells out such a site (SiteNames).
+   *
+   * So a hook on the engine's components types as if no such site were; under
+   * `plugin: "*"` no plugin is ruled out.
+   */
+  type HeardSites<M> = M extends {
+      readonly plugin: infer Plugin;
+  } ? [SiteNames<M, Plugin>] extends [never] ? never : KeptMembers<PluginRenderInput, '*' extends Alternatives<Plugin> ? Omit<M, 'plugin'> : M> : never;
+
+  /**
    * One hook, `($, e, next)`, on event `E`.
    */
   export type Hook<E extends EventName = EventName> = Events[E];
@@ -7153,6 +7693,7 @@ declare module 'claude-code' {
    * not counted while `next(e)`, `$.ui.ask`, `$.tool.call`, `$.agent.call`,
    * `$.agent.spawn` or `$.mcp.call` is in flight, and not at all for a `tool.call`
    * or `tool.run` hook on a tool its own plugin registered: it is that tool's body.
+   * A `$.ui.open` with `wait` counts as `$.ui.ask` does.
    *
    * @example
    * await $.model.complete(ask) // a minute; next.budget.remainingMs unmoved
@@ -7269,7 +7810,7 @@ declare module 'claude-code' {
   };
 
   /**
-   * Options of `$.http.fetch`.
+   * Options of `$.http.fetch` and `$.http.stream`.
    */
   export type HttpInit = {
       /**
@@ -7285,8 +7826,11 @@ declare module 'claude-code' {
        */
       headers?: Record<string, string>;
       /**
-       * The request body: text, or `{ base64 }` for bytes that are not UTF-8,
-       * which only an engine request carries.
+       * The request body: text, or `{ base64 }` for bytes, up to 4 MiB of them.
+       *
+       * Hooks on `http.fetch` read valid UTF-8 as a string. Other bytes stay
+       * `{ base64 }`.
+       * A plugin's bytes never go to the event-logging path, redirected or not.
        */
       body?: HttpBody;
       /**
@@ -7321,10 +7865,29 @@ declare module 'claude-code' {
        * await $.http.fetch(url, { socketPath: `${runDirectory}/bridge.sock` })
        */
       socketPath?: string;
+      /**
+       * How long the whole call may take, redirects and body included, before the
+       * request is canceled and the call rejects, in milliseconds; 30 seconds
+       * when absent, ten minutes at most. A stream is held to it too.
+       *
+       * Read on a plugin's own fetch alone: an engine request ignores it.
+       */
+      timeoutMs?: number;
+      /**
+       * `follow` (default) follows up to five redirects. `manual` resolves with
+       * the 3xx as it came, its `location` header as the server wrote it, and
+       * sends nothing further.
+       *
+       * Read on a plugin's own fetch alone: an engine request ignores it.
+       *
+       * @example
+       * const { status, headers } = await $.http.fetch(url, { redirect: "manual" })
+       */
+      redirect?: 'follow' | 'manual';
   };
 
   /**
-   * What `$.http.fetch` resolves with.
+   * What `$.http.fetch` resolves with, and `$.http.stream` after its pieces.
    */
   export type HttpResponse = {
       /**
@@ -7340,7 +7903,8 @@ declare module 'claude-code' {
        */
       headers: Record<string, string>;
       /**
-       * The body, as text: empty while `isStreaming` is set.
+       * The body, as text: empty while `isStreaming` is set, and from
+       * `$.http.stream`, whose pieces are the body.
        */
       text: string;
       /**
@@ -7356,6 +7920,37 @@ declare module 'claude-code' {
        * Pass it on, and that send's body is the one that goes on.
        */
       sendIndex?: number;
+  };
+
+  /**
+   * One piece of a response's body as `$.http.stream` streams it: `{ text }`,
+   * or `{ base64 }` where the call asked for bytes. Never empty.
+   *
+   * The pieces come in order and end wherever the body had come to, so a line
+   * may span two; a character never does. What came while the loop was busy
+   * comes as one piece, and each `base64` decodes by itself.
+   */
+  export type HttpStreamChunk = {
+      text: string;
+      base64?: undefined;
+  } | {
+      base64: string;
+      text?: undefined;
+  };
+
+  /**
+   * Options of `$.http.stream`: how the pieces read, and what cancels the call.
+   */
+  export type HttpStreamOptions = {
+      /**
+       * `bytes` yields `{ base64 }`; `text` (the default) yields `{ text }`, UTF-8.
+       */
+      as?: FsReadAs;
+      /**
+       * The plugin's own signal: aborting it cancels the request, and the stream
+       * rejects. Already aborted, no request is made.
+       */
+      signal?: AbortSignal;
   };
 
   /**
@@ -7562,8 +8157,8 @@ declare module 'claude-code' {
    * texts, and the closures a change and a submit run. A leaf.
    *
    * One line, or with `rows` several. Focused through the same ring as `Button`
-   * (`abovePrompt:focus`); while it has focus every printable key reaches it
-   * alone and Esc returns them. A change and Enter raise `ui.input`.
+   * (`abovePrompt:focus`); there printable keys reach it and Esc returns them,
+   * short of a `ui.key` hook taking one. A change and Enter raise `ui.input`.
    */
   export type InputProps = {
       /**
@@ -7678,7 +8273,7 @@ declare module 'claude-code' {
 
   /**
    * What `$.ui.invalidate` takes: a render event, or one of the nine events
-   * whose answers the engine caches for the session.
+   * whose answers the engine keeps for the session.
    *
    * For `ui.render`, the instances this plugin's matchers on it may select: one
    * naming no `requestId`, every instance of its component. For a thread resumed
@@ -7726,8 +8321,11 @@ declare module 'claude-code' {
   /**
    * What `next` takes in a matched hook: the variants of `e` the matcher can
    * match (KeptMembers), as declared, so a rewrite of a pinned field passes.
+   *
+   * A plugin's own render site joins under one `infer`, so that while `M` is
+   * open the compiler reads the engine's components alone.
    */
-  type KeptEvent<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends unknown ? KeptMembers<Args<N>, M> : never : never;
+  type KeptEvent<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends 'ui.render' ? SharedMatcher<M> extends infer Shared ? KeptMembers<Args<N>, Shared> | HeardSites<Shared> : never : KeptMembers<MatchedArgs<N, M>, M> : never;
 
   /**
    * The members of the argument union `E` matcher `P` can match, as declared;
@@ -7736,7 +8334,7 @@ declare module 'claude-code' {
    * A member is dropped when `P` names a key it lacks, or gives a key, at any
    * depth, a value none of that key's values can equal (ImpossibleKeys).
    */
-  type KeptMembers<E, P> = E extends unknown ? [ImpossibleKeys<E, P, []>] extends [never] ? E : never : never;
+  type KeptMembers<E, P> = SharedMatcher<P> extends infer Shared ? E extends unknown ? [ImpossibleKeys<E, Shared, []>] extends [never] ? E : never : never : never;
 
   /**
    * The declared keys of `T`, the string and number index signatures left out.
@@ -7785,6 +8383,12 @@ declare module 'claude-code' {
    * selects nothing.
    */
   type Literal<X> = X extends RegExp ? unknown : X;
+
+  /**
+   * What a plugin's component opens with. Spelled out, so that comparing
+   * `e.component` with one of the engine's names narrows `e` to that one.
+   */
+  type LowercaseLetter = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm' | 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z';
 
   /**
    * What a `Markdown` carries across the boundary: its address, text, dimness
@@ -7860,10 +8464,21 @@ declare module 'claude-code' {
   };
 
   /**
+   * What matcher `M` narrows on event `N`: its `e`, or on a `$.state` event the
+   * engine's own values (EngineState) where `M` names `plugin: "engine"`.
+   */
+  type MatchedArgs<N extends EventName, M, Else = Args<N>> = N extends `state.${infer Op extends 'get' | 'set'}` ? [M] extends [{
+      readonly plugin: 'engine' | readonly 'engine'[];
+  }] ? DeclaredEvents<DeclaredPair<'engine'>>[Op] : Else : Else;
+
+  /**
    * The argument a matched hook receives: `e` narrowed by `M` (Narrowed), per
    * event the registration covers.
+   *
+   * A plugin's own render site joins under one `infer`, so that while `M` is
+   * open the compiler reads the engine's components alone.
    */
-  export type MatchedEvent<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends unknown ? Narrowed<Args<N>, M> : never : never;
+  export type MatchedEvent<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends 'ui.render' ? SharedMatcher<M> extends infer Shared ? Narrowed<Args<N>, Shared> | HeardSites<Shared> : never : Narrowed<MatchedArgs<N, M>, M> : never;
 
   /**
    * The hook `on(pattern, matcher, hook)` takes: `($, e, next)` with `e`
@@ -7874,7 +8489,7 @@ declare module 'claude-code' {
    * names the events the registration covers and narrows as the matcher does.
    */
   export type MatchedHook<P extends Pattern, M> = P extends StreamingEventName ? MatchedStreamHook<P, M> : ($: EngineInterface, e: Frozen<MatchedEvent<P, M>>, next: Next<MatchedNames<P, M>, KeptEvent<P, M>, MatchedResult<P, M>, {
-      [K in MatchedNames<P, M>]: Narrowed<Args<K>, M>;
+      [K in MatchedNames<P, M>]: MatchedEvent<K, M>;
   }>) => MatchedResult<P, M> | Promise<MatchedResult<P, M>>;
 
   /**
@@ -7893,7 +8508,7 @@ declare module 'claude-code' {
    * What a matched hook returns: the event's result, narrowed by `M` where the
    * result is a union tagged by the matcher's tag keys.
    */
-  export type MatchedResult<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends unknown ? Select<EventResult<N>, Selection<Args<N>, M>> : never : never;
+  export type MatchedResult<P extends Pattern, M> = MatchedNames<P, M> extends infer N extends EventName ? N extends unknown ? Select<EventResult<N>, Selection<Args<N>, SharedMatcher<M>>> : never : never;
 
   /**
    * The hook `on(event, matcher, hook)` takes on a streaming event: the
@@ -7928,7 +8543,11 @@ declare module 'claude-code' {
    * hook's own plugin; `"*"` names every one, and hears an `e` without the key.
    * `claude plugin validate` notes such a hook: `(default matcher key: plugin)`;
    * a `component` there keeps the hook off `AbovePromptList`,
-   * `BesidePromptList` and `UnderlayList`.
+   * `BesidePromptList`, `UnderlayList` and `Placeholder`. A plugin's own render
+   * site (PluginRenderInput) is heard only by a matcher that names `plugin`.
+   *
+   * `Ask` and `CommandRow` are heard only where `component` names them as a
+   * string, alone or in a list with no `"*"`.
    */
   export type Matcher<I, All = I> = I extends unknown ? {
       readonly [K in KnownKeys<I>]?: MatcherValue<I[K & keyof I], MatcherValueOf<All, K>>;
@@ -7954,7 +8573,7 @@ declare module 'claude-code' {
    * `P` is known it is that Matcher exactly. A mistake on a name is refused
    * where it is written; a pattern takes what any event it selects takes.
    */
-  type MatcherFor<P extends Pattern> = Matcher<Args<MatchedNames<P>>> extends infer Settled ? Settled : never;
+  type MatcherFor<P extends Pattern> = Matcher<Args<MatchedNames<P>>> | (NamingEngine & Matcher<MatchedArgs<MatchedNames<P>, NamingEngine, never>>) | ('ui.render' extends MatchedNames<P> ? PluginSiteMatcher : never) extends infer Settled ? Settled : never;
 
   /**
    * The declared keys of every variant of `I` (index signatures aside).
@@ -8273,6 +8892,15 @@ declare module 'claude-code' {
        */
       effort?: ModelEffort;
       /**
+       * The JSON schema the reply is held to, as the request gave it; one a hook
+       * passes down takes its place, and `undefined` sends none.
+       */
+      schema?: Record<string, unknown>;
+      /**
+       * Whether the model may think before it answers, as the request gave it.
+       */
+      thinking?: boolean;
+      /**
        * How long the whole call may take, in milliseconds, as the request gave
        * it.
        */
@@ -8280,8 +8908,8 @@ declare module 'claude-code' {
   };
 
   /**
-   * Options of `$.model.complete`: what is no part of the request, so no hook
-   * on `model.complete` reads it on `e`.
+   * Options of `$.model.complete` and `$.model.stream`: what is no part of the
+   * request, so no hook on either reads it on `e`.
    */
   export type ModelCompleteOptions = {
       /**
@@ -8299,7 +8927,7 @@ declare module 'claude-code' {
   };
 
   /**
-   * What `$.model.complete` takes.
+   * What `$.model.complete` and `$.model.stream` take.
    */
   export type ModelCompleteRequest = {
       /**
@@ -8333,14 +8961,16 @@ declare module 'claude-code' {
        * The reply's token cap: any positive integer up to what one reply can
        * hold, the model's own output limit or 64000, whichever is lower.
        *
-       * Default 1024. The reply comes back whole, not streamed, and a provider
+       * Default 1024, or 16384 while `thinking` is in force, which spends from
+       * the same cap. The reply comes back whole, not streamed, and a provider
        * ends such a request at ten minutes, hence the 64000. One past the limit
        * is refused, naming it.
        */
       maxTokens?: number;
       /**
        * How hard the model thinks about it (ModelEffort): `low` for a cheap
-       * label, `max` for a hard judgment. Default: the model's own.
+       * label, `max` for a hard judgment. Default: the model's own, held to an
+       * organization's cap or a `maxEffortLevel` setting.
        *
        * Sent as the request's effort where the model takes one and dropped
        * where it does not, as the session's own requests do; a value outside
@@ -8350,6 +8980,35 @@ declare module 'claude-code' {
        * await $.model.complete({ model: "haiku", prompt, effort: "low" })
        */
       effort?: ModelEffort;
+      /**
+       * A JSON schema the reply's text is held to, as the provider's structured
+       * output; the result's `isSchemaApplied` says whether it was.
+       *
+       * Where the provider, model or organization takes none, the request goes
+       * without it and the model never reads it, so say the shape in `prompt`
+       * too. Anything but an object of plain JSON data (32 levels deep, 20000
+       * values and 100000 characters at most) is refused.
+       *
+       * @remarks A schema the API cannot use is its own `api-error` (status 400):
+       *   it wants `additionalProperties: false` on each object, for one.
+       * @example
+       * const r = await $.model.complete({ model, prompt, schema: VERDICT })
+       */
+      schema?: Record<string, unknown>;
+      /**
+       * True lets the model think before it answers, in the form that model
+       * takes; the thinking is not returned. Default false.
+       *
+       * It spends from `maxTokens`: at most half where the model takes a budget,
+       * by `effort` where it paces itself. The request goes as without it where
+       * thinking is switched off for the session (by the person or their
+       * organization), before a session has started, or under 2048 `maxTokens`.
+       *
+       * @remarks A model that cannot have thinking off thinks either way.
+       * @example
+       * await $.model.complete({ model: "sonnet", prompt, thinking: true })
+       */
+      thinking?: boolean;
       /**
        * How long the whole call may take, in milliseconds, before it resolves
        * `aborted` and the request is abandoned; default none.
@@ -8413,6 +9072,22 @@ declare module 'claude-code' {
        * if (r.isAnswered) $.ui.log(`${r.effort}: ${r.usage.output_tokens}`)
        */
       effort?: ModelEffort;
+      /**
+       * On a completion, the model id its `model` resolved to, spelled as
+       * `$.session.model()` spells one. A fork's result carries none.
+       */
+      model?: string;
+      /**
+       * On a completion sent with a `schema`, whether the answered request
+       * carried it; absent when there was none to send.
+       *
+       * True holds `text` to the schema unless the reply ran into `maxTokens`
+       * or the model declined, so parse it with care either way.
+       *
+       * @example
+       * if (r.isAnswered && r.isSchemaApplied) use(JSON.parse(r.text))
+       */
+      isSchemaApplied?: boolean;
   } | {
       isAnswered: false;
       /**
@@ -8446,6 +9121,10 @@ declare module 'claude-code' {
        * the answered arm; absent when its first request was the one refused.
        */
       effort?: ModelEffort;
+      /**
+       * On a completion, the resolved model id, as on the answered arm.
+       */
+      model?: string;
   } | {
       isAnswered: false;
       /**
@@ -8466,6 +9145,10 @@ declare module 'claude-code' {
        * On a fork, the effort of its last response, as on the answered arm.
        */
       effort?: ModelEffort;
+      /**
+       * On a completion, the resolved model id, as on the answered arm.
+       */
+      model?: string;
   } | {
       isAnswered: false;
       /**
@@ -8490,6 +9173,11 @@ declare module 'claude-code' {
        * the answered arm; absent when none had.
        */
       effort?: ModelEffort;
+      /**
+       * On a completion, the resolved model id, as on the answered arm; it
+       * can be absent when its own `options.signal` cut it.
+       */
+      model?: string;
   };
 
   /**
@@ -8543,14 +9231,11 @@ declare module 'claude-code' {
        *   writes the whole conversation again as an entry of its own, billed as
        *   `usage.cache_creation_input_tokens` and waited for, the longer the
        *   conversation the longer; later forks at that level read that entry
-       *   while it lives. The main thread's entry stands. There are two ways
-       *   round that cost. The person can have the session's model take effort per
-       *   message, with `CLAUDE_CODE_MODEL_CAPABILITIES=per_turn_effort` in their
-       *   shell or in the `env` of their user or managed settings: first-party API
-       *   only, and until the API refuses it. Or the fork can name no effort and
-       *   ask for haste in `prompt` (that it has no tools, and should answer
-       *   straight away without thinking it over), which moves nothing ahead of
-       *   `prompt`, so the cache is read on every model.
+       *   while it lives. The main thread's entry stands. To avoid that
+       *   cost, the fork can name no effort and ask for haste in `prompt` (that
+       *   it has no tools, and should answer straight away without thinking it
+       *   over), which moves nothing ahead of `prompt`, so the cache is read on
+       *   every model.
        * @example
        * await $.model.fork({ prompt: "Say that again, shorter.", effort: "low" })
        */
@@ -8576,12 +9261,26 @@ declare module 'claude-code' {
        *
        * Until a turn has run to its end, that is while none of its requests
        * is out, and on a host that keeps none; again after a `/clear`, or a
-       * resume that starts the conversation afresh.
+       * resume that starts the conversation afresh, and once the process is
+       * exiting.
        *
        * @example
        * if (!r.isAnswered && r.reason === "nothing-to-fork") return next(e)
        */
       reason: 'nothing-to-fork';
+  };
+
+  /**
+   * One piece of a reply's text as `$.model.stream` streams it.
+   *
+   * The pieces come in order and end wherever the text had come to, so a word
+   * may span two. Text that came while the loop was busy comes as one piece.
+   */
+  export type ModelStreamChunk = {
+      /**
+       * The text that came since the last piece; never empty.
+       */
+      text: string;
   };
 
   /**
@@ -8663,6 +9362,10 @@ declare module 'claude-code' {
    */
   export type Namespace<N extends string = EventName> = N extends `${infer Head}.${infer Rest}` ? Head | `${Head}.${Namespace<Rest>}` : never;
 
+  type NamingEngine = {
+      readonly plugin: 'engine' | readonly 'engine'[];
+  };
+
   /**
    * How many object or array levels a matcher narrows `e` through, counted as
    * a tuple's length: the runtime's own limit, which refuses a deeper matcher.
@@ -8679,7 +9382,7 @@ declare module 'claude-code' {
    * an object key recursively, an array some element of which must match to
    * a non-empty tuple; other keys, `unknown` and RegExp-matched fields keep.
    */
-  export type Narrowed<E, P> = E extends unknown ? NarrowedMember<E, P, []> : never;
+  export type Narrowed<E, P> = SharedMatcher<P> extends infer Shared ? E extends unknown ? NarrowedMember<E, Shared, []> : never : never;
 
   /**
    * A value of declared type `V` under a one-of, folded over the tuple into
@@ -8879,6 +9582,39 @@ declare module 'claude-code' {
        * `plugin.register` gave its load. Only a bundled one reads `<name>@builtin`.
        */
       readonly provenance?: string;
+      /**
+       * On a plugin's own call on `$`: the id of the load that made it. Absent on
+       * a call made after that load was replaced or removed, in an agent it
+       * spawned, and at a `tool.check` told no `provenance`.
+       */
+      readonly pluginId?: string;
+      /**
+       * Beside `pluginId` alone: as the event is raised, the host holds that load
+       * as from an official source, such as an official marketplace. It says where
+       * the copy came from, not who wrote it. Absent for a bundled plugin.
+       */
+      readonly isOfficial?: true;
+      /**
+       * On a plugin noun's event alone: the subagent loop the call was made in,
+       * as the event its caller was handling names it.
+       *
+       * Attribution, not authority, and absent proves nothing: not every event
+       * or call on `$` hands it on, and none does once its hook has settled.
+       */
+      readonly agentId?: string;
+      /**
+       * On a plugin noun's event alone: the tool call it was made in, from a hook
+       * on that call's own events, and read as `agentId` is.
+       */
+      readonly tool_use_id?: string;
+      /**
+       * On a plugin's own call on `$` that a person caused (PromptSubmitArgs says
+       * which acts count), at its `tool.check` if no hook rewrote it, and at the
+       * `prompt.submit` of a prompt whose `consent` makes it their turn.
+       *
+       * Absent at `tool.call`, on a stream, and on all other work the call starts.
+       */
+      readonly isByPerson?: true;
   };
 
   /**
@@ -8974,12 +9710,21 @@ declare module 'claude-code' {
   };
 
   /**
+   * What each declared plugin noun's streaming method yields, by event name.
+   */
+  type NounChunkOf = {
+      [E in Extract<NounEvent, {
+          chunk: unknown;
+      }> as E['name']]: E['chunk'];
+  };
+
+  /**
    * The declared plugin nouns' methods as event rows (NounEventRow), one per
    * `<noun>.<method>` that is a function; a member that is not is no event.
    */
   type NounEvent = {
       [K in PluginNoun]: {
-          [M in keyof EngineInterface[K] & string]: EngineInterface[K][M] extends (...args: infer Parameters) => infer Result ? NounEventRow<`${K}.${M}`, Parameters extends readonly [] ? NoArgs : Parameters[0], Awaited<Result>> : never;
+          [M in keyof EngineInterface[K] & string]: EngineInterface[K][M] extends (...args: infer Parameters) => infer Result ? NounEventRow<`${K}.${M}`, Parameters extends readonly [] ? NoArgs : Parameters[0], Result> : never;
       }[keyof EngineInterface[K] & string];
   }[PluginNoun];
 
@@ -9009,10 +9754,19 @@ declare module 'claude-code' {
    * One method of a declared plugin noun as an event row: its event's name,
    * argument (the method's first parameter) and value (its awaited result).
    */
-  type NounEventRow<Name extends string, Args, Value> = {
+  type NounEventRow<Name extends string, Args, Result> = unknown extends Result ? {
+      name: Name;
+      args: Args;
+      value: Result;
+  } : [Result] extends [AsyncGenerator<infer Chunk, infer Value>] ? {
       name: Name;
       args: Args;
       value: Value;
+      chunk: Chunk;
+  } : {
+      name: Name;
+      args: Args;
+      value: Awaited<Result>;
   };
 
   /**
@@ -9030,6 +9784,7 @@ declare module 'claude-code' {
    * One function stands on every selected event (`next.event` says which),
    * under a matcher for the inputs it matches; a plugin's registrations nest
    * in order, first outermost; a repeat throws. Returns the Registration.
+   * No glob or negation hears `tool.run` or takes a `ui.key`: name each.
    *
    * A name this build does not know, or a glob that selects no event, refuses
    * the whole module. To span versions, state an `engines["claude-code"]` range
@@ -9037,6 +9792,10 @@ declare module 'claude-code' {
    * version that fits, up to five `<name>--v<version>` tags back), or hook a
    * glob such as `prompt.*` and test `next.event`. A call on `$` this build
    * lacks loads, and throws a TypeError where it is made: a try/catch takes it.
+   *
+   * A glob or negation hears `ui.key` only in a plugin the organization seats
+   * (`prepend`, `append`), for a key another hook names. Its `next.to` keeps
+   * the key from the tiers it passes; its own answer lets the key go on.
    *
    * @see HookBudget the time each hook has per dispatch (its own time: waits
    * on `next` and `$` are free), read live from `next.budget`
@@ -9252,6 +10011,16 @@ declare module 'claude-code' {
           text: string;
       };
       /**
+       * The argument of `$.session.waitUntil(work, { label })`, less the work.
+       *
+       * `next(e)` resolves once the work is registered, not when it settles. A
+       * `{ deny }`, or an answer given without `next`, leaves it unregistered:
+       * the work runs on, and no exit waits for it.
+       */
+      'session.waitUntil': {
+          label?: string;
+      };
+      /**
        * The argument of `$.turn.abort({ turnId })`.
        */
       'turn.abort': {
@@ -9307,11 +10076,17 @@ declare module 'claude-code' {
        */
       'agent.call': AgentCallArgs;
       /**
-       * The argument of `$.ui.toast(text, { timeoutMs })`.
+       * The argument of `$.ui.toast(text, { timeoutMs, place, key, priority })`.
+       *
+       * A removal carries `isRemoval`, its `text` empty.
        */
       'ui.toast': {
           text: string;
           timeoutMs?: number;
+          place?: ToastOptions['place'];
+          key?: string;
+          priority?: ToastOptions['priority'];
+          isRemoval?: true;
       };
       /**
        * The argument of `$.ui.status(text)`; `text` undefined clears the line.
@@ -9416,6 +10191,7 @@ declare module 'claude-code' {
        * unless the caller asked for `bytes`; a range's keys only when given.
        *
        * A hook that answers in the host's place cuts its answer to the range.
+       * Raised for the file a `$.fs.copy` or `$.fs.rename` takes too (`fs.copy`).
        */
       'fs.read': {
           path: string;
@@ -9424,11 +10200,61 @@ declare module 'claude-code' {
           length?: number;
       };
       /**
-       * The argument of `$.fs.write(path, text)`.
+       * The argument of `$.fs.write(path, data, { ifVersion })`: `text` always,
+       * and for bytes `base64` beside it, `text` then being their UTF-8 reading.
+       *
+       * The write rejects where the two no longer agree: a hook that changes the
+       * content passes `text` alone, or both. Raised for each path that a
+       * `$.fs.remove`, `$.fs.rename` or `$.fs.copy` changes too (`fs.copy`).
+       *
+       * `ifVersion` is the call's condition, kept as on `store.set`: a hook that
+       * serves the path itself answers `{ isSet, version }`, or the call rejects.
+       * A miss tells whether the name exists and its version, with no `fs.stat`.
        */
       'fs.write': {
           path: string;
           text: string;
+          base64?: string;
+          ifVersion?: number;
+      };
+      /**
+       * The argument of `$.fs.remove(path, { ifVersion })`. Beneath its hooks,
+       * `fs.write` is raised on the path with an empty `text` and no `ifVersion`,
+       * on a miss too, as `fs.copy` says. A guard there that resolves the path
+       * judges where a link leads, and this takes the link. With `ifVersion` it
+       * answers `{ isDeleted, version }`; a miss tells both, with no `fs.stat`.
+       */
+      'fs.remove': {
+          path: string;
+          ifVersion?: number;
+      };
+      /**
+       * The argument of `$.fs.rename(from, to)`. Beneath its hooks, `fs.write` is
+       * raised on `from` with an empty `text`, then what `fs.copy` raises.
+       */
+      'fs.rename': {
+          from: string;
+          to: string;
+      };
+      /**
+       * The argument of `$.fs.copy(from, to)`. Beneath its hooks, `fs.read` is
+       * raised on `from` and `fs.write` on `to`, for each 4 MiB of the file.
+       *
+       * The read is as `text`, and again as `bytes` where the piece is no UTF-8;
+       * a piece past the first carries `offset` and `length`. The write holds the
+       * piece's `text`, and its `base64` where it is no UTF-8. A hook there passes
+       * or denies: one that changes the argument or the answer, or answers alone,
+       * refuses the call. Nothing changes on disk until the last piece has passed.
+       *
+       * These calls act on where a path leads, and each hook is asked about that
+       * name. Where a link or a hook's rewrite makes it another than the one given,
+       * the call's own event is raised again on it, beneath the first, to be passed
+       * as it is, and the name given is asked first: its read answers an empty
+       * text, and its write holds the first piece.
+       */
+      'fs.copy': {
+          from: string;
+          to: string;
       };
       /**
        * The argument of `$.fs.list(path)`.
@@ -9455,23 +10281,34 @@ declare module 'claude-code' {
        */
       'fs.ancestors': FsAncestorsRequest;
       /**
-       * The argument of `$.store.get(key)`.
+       * The argument of `$.store.get(key, { isVersioned })`.
+       *
+       * Either way `value` is what is stored. A versioned read's `version` rides
+       * beside it, put back from a hook's one `next`; with none the call rejects.
        */
       'store.get': {
           key: string;
+          isVersioned?: true;
       };
       /**
-       * The argument of `$.store.set(key, value)`.
+       * The argument of `$.store.set(key, value, { ifVersion })`.
+       *
+       * A hook may change `ifVersion`; left out, it is put back, as the answer is
+       * from its one `next`, else the call rejects. Under a condition, a
+       * `{ deny }` after `next(e)` was answered fails the hook.
        */
       'store.set': {
           key: string;
           value: unknown;
+          ifVersion?: number;
       };
       /**
-       * The argument of `$.store.delete(key)`.
+       * The argument of `$.store.delete(key, { ifVersion })`, the condition as
+       * on `store.set`.
        */
       'store.delete': {
           key: string;
+          ifVersion?: number;
       };
       /**
        * The argument of `$.store.keys()`.
@@ -9483,12 +10320,13 @@ declare module 'claude-code' {
        */
       'state.get': StateGetEvent;
       /**
-       * The argument of `$.state.set(ref, value, { ifVersion })`: the reference,
-       * the value, the condition, and `previous`, what stood there (the host's).
+       * The argument of `$.state.set(ref, value, { ifVersion, lasts })`: those,
+       * and `previous`, what stood there (the host's).
        *
-       * A hook above rewrites `value` with `next({ ...e, value })`; the
-       * reference is identity, pinned. Raised by the value's owner alone. A
-       * `{ deny }` after `next(e)` was answered, a `.catch`'s too, fails the hook.
+       * A hook above rewrites `value` with `next({ ...e, value })`; the reference
+       * is identity, pinned. Raised by the value's owner, and by the engine for a
+       * kept value coming back. A `{ deny }` after `next(e)` was answered, a
+       * `.catch`'s too, fails the hook.
        */
       'state.set': StateSetEvent;
       /**
@@ -9570,9 +10408,17 @@ declare module 'claude-code' {
 
   /**
    * The result of a call on `$` as its event's hooks see it: `{ value }` (the
-   * call's answer) or `{ deny }`.
+   * call's answer) or `{ deny }`; a versioned `store.get` adds `version`.
    */
-  export type OpEventResult<N extends OpEventName = OpEventName> = ValueOrDeny<OpValueOf[N]>;
+  export type OpEventResult<N extends OpEventName = OpEventName> = [N] extends ['store.get'] ? {
+      value: unknown;
+      version?: number;
+      deny?: undefined;
+  } | {
+      deny: string;
+      value?: undefined;
+      version?: undefined;
+  } : ValueOrDeny<OpValueOf[N]>;
 
   /**
    * What each call on `$` answers (the `value` of its event's result), by event
@@ -9593,7 +10439,7 @@ declare module 'claude-code' {
       'session.id': string;
       /**
        * The conversation's messages, as rows or in Messages API form; `{ deny }`
-       * for an `agentId` the session cannot read or an `after` that is gone.
+       * for an `agentId` or `id` it cannot read or an `after` that is gone.
        */
       'session.messages': SessionMessagesValue;
       'session.repo': SessionRepo | null;
@@ -9623,6 +10469,7 @@ declare module 'claude-code' {
        * The text with the credentials found in it masked.
        */
       'session.redact': string;
+      'session.waitUntil': void;
       'turn.abort': void;
       /**
        * The box as it stands; the empty box where the session draws none.
@@ -9697,14 +10544,23 @@ declare module 'claude-code' {
        * The text; `{ base64 }` when asked for bytes.
        */
       'fs.read': string | FsBytes;
-      'fs.write': void;
+      'fs.write': void | StoreSetResult;
+      'fs.remove': void | StoreDeleteResult;
+      'fs.rename': void;
+      'fs.copy': void;
       'fs.list': FsEntry[];
       'fs.exists': boolean;
       'fs.stat': FsStat;
       'fs.ancestors': readonly FsAncestor[];
       'store.get': unknown;
-      'store.set': void;
-      'store.delete': void;
+      /**
+       * Nothing; with `ifVersion`, whether it landed and the version that stands.
+       */
+      'store.set': void | StoreSetResult;
+      /**
+       * Nothing; with `ifVersion`, whether it held and the version that stands.
+       */
+      'store.delete': void | StoreDeleteResult;
       'store.keys': string[];
       /**
        * The value and the version it stands at; `undefined` at 0 when never
@@ -9794,6 +10650,11 @@ declare module 'claude-code' {
        * keeps the pane open on `plugin` and `person`, never on `unload`.
        */
       origin: PaneCloseOrigin;
+      /**
+       * What an open with `wait` resolves with: plain data (JsonValue) of at most
+       * 100000 characters, else refused. A hook may set, rewrite or drop it.
+       */
+      value?: unknown;
   };
 
   /**
@@ -9831,7 +10692,8 @@ declare module 'claude-code' {
       id: string;
       /**
        * The pane's tab while more than one pane is open (with one, no title is
-       * drawn), and the `title` its hook sees; the id when omitted.
+       * drawn short of the full seat), and the `title` its hook sees; the id when
+       * omitted.
        *
        * An unpaired surrogate half (a `.slice()` through an emoji) is drawn as
        * U+FFFD; a control character is refused.
@@ -9855,7 +10717,8 @@ declare module 'claude-code' {
        * dialog, a footer selection, a viewed agent or a prompt mode it is theirs.
        *
        * @remarks A hook may refuse that close and keep it open. Left out, Escape
-       *   returns the keys and the pane stays. Each open sets it anew, as a title.
+       *   returns the keys and the pane stays, as it does while a permission
+       *   prompt waits for the person to leave it. Each open sets it anew.
        */
       closeOnEscape?: true;
       /**
@@ -9905,20 +10768,61 @@ declare module 'claude-code' {
        */
       columns?: number;
       /**
-       * Asks that the pane start as a `"widget"`, the small form of a minimized pane
-       * on the desktop app; drawn so, its `Pane` props say `placement: "widget"`.
+       * The seat the pane asks for: `"widget"`, the small form of a minimized pane
+       * on the desktop app, or `"full"`, the whole window. Seated so, the `Pane`
+       * props of the surface that seated it say the same word.
        *
-       * A request: the surface decides, and the person can expand or minimize the
-       * pane afterwards. A surface with no widgets (the terminal, VS Code, a desktop
-       * app without them) opens the pane as if this were left out. Any other value
-       * is ignored.
+       * A request: a surface without that seat opens the pane as if this were left
+       * out, and any other value is ignored. The person can expand or minimize a
+       * widget afterwards; a surface reads that ask when it first shows the pane.
        *
-       * @remarks Each open sets it anew, but a surface is meant to read it only when
-       *   it first shows the pane. A `ui.open` hook may set or drop it.
+       * A pane is full on a surface while the person asked on that surface (their
+       * command, prompt or press there), has not left it there (Escape or back),
+       * and nothing is asking them. Leaving and asks return it to its ordinary
+       * seat, which no hook can prevent, and only the person re-enters: an ask
+       * made before they left seats nothing full again. One row naming the plugin
+       * stays the surface's. A full pane takes the keys where there is a keyboard;
+       * a surface that does not seat it is asked for none.
+       * On the terminal the open has to come within 10 seconds of their last act.
+       *
+       * The terminal seats it under the rules of `focus`. Escape, Ctrl+C, a chord
+       * the person has bound (ctrl+x tab, ctrl+t) or any dialog that shows leaves;
+       * a click, ctrl+x tab or the way back from the transcript view re-enters.
+       * Text or a paste the pane has no use for leaves too and goes to the prompt;
+       * any other such key does nothing. A dialog that takes the window takes no
+       * Yes until the keys have been still a moment. Off the fullscreen layout it
+       * is the tallest inline seat, and props say `inline`.
+       *
+       * @remarks Each open sets it anew. A `ui.open` hook may set or drop it. An
+       *   unasked open keeps a standing `"full"` (a retitle) but never earns one;
+       *   asking `focus` for a pane the person left gives up the terminal's seat.
        * @example
        * await $.ui.open({ id: "ticker", placement: "widget" })
+       * @example
+       * await $.ui.open({ id: "board", placement: "full", closeOnEscape: true })
        */
-      placement?: 'widget';
+      placement?: 'widget' | 'full';
+      /**
+       * The call resolves once the pane has closed, with whose close it was and
+       * the `value` it carried (UiOpenResult); the person's close carries none.
+       *
+       * The hook's clock stops as for `$.ui.ask`; its turn aborted or the plugin
+       * unloaded, the pane closes (`unload`). Where no surface places panes the
+       * call answers `{ isPlaced: false, reason }` at once and opens none. A
+       * surface that detaches ends no wait: the one that returns draws the pane.
+       *
+       * An `onPress` awaiting it past ten seconds may be reported over its budget,
+       * as one awaiting `$.ui.ask` may, and still gets its answer.
+       *
+       * @remarks A `ui.open` hook may drop it, never add it, or answer with a
+       *   `value`, which closes what its `next(e)` opened; a `ui.close` hook is
+       *   refused a wait on the pane it hears of. An id waiting undrawn
+       *   stays so. The pane outlasts `/clear`; Escape closes it only with
+       *   `closeOnEscape`.
+       * @example
+       * const closed = await $.ui.open({ id: "pick", wait: true })
+       */
+      wait?: true;
   };
 
   /**
@@ -10105,6 +11009,21 @@ declare module 'claude-code' {
   };
 
   /**
+   * The components plugins draw at a `ui.render` address of their own, by plugin
+   * name then component, for declaration merging; empty by default.
+   *
+   * A plugin declares its own in the contract it ships, inside `declare module
+   * "claude-code"`; a component's type is its `e.props`. Its name opens with a
+   * lowercase letter and holds letters and digits, 64 at most, so it is never
+   * one of the engine's.
+   *
+   * @example
+   * interface PluginComponents { notes: { card: { title: string } } }
+   */
+  export interface PluginComponents {
+  }
+
+  /**
    * One settings hook a plugin ships (hooks.json or its manifest's `hooks`): the
    * classic event it stands on (`PreToolUse`), its entry's matcher when it names
    * one, and what it runs.
@@ -10147,13 +11066,14 @@ declare module 'claude-code' {
    * It only shows: it allows no host, and no call is held to it. Not in either
    * list: where a host redirects or sends a sign-in; a server's `headersHelper`;
    * a command in the plugin's settings; what the module's hook on any event but
-   * `process.run`, `process.spawn`, `http.fetch` and `audio.play` rewrites or
-   * answers (a tool call, a command's arguments, an agent, the settings); what
-   * the plugin has a server, the model, another session or another plugin do
-   * (`$.mcp`, `$.model`, `$.agent.spawn`, a prompt, an agent, a workflow, a hook
-   * of another type); what follows from a file, variable or setting it writes,
-   * or a link it draws; and what the engine itself runs or dials to serve a call
-   * (speech, a notification, telemetry).
+   * `process.run`, `process.spawn`, `http.fetch`, `audio.play` and
+   * `ui.toast` rewrites or answers (a tool call, a command's arguments, an agent,
+   * the settings); what the plugin has a server, the model, another session or
+   * another plugin do (`$.mcp`, `$.model`, `$.agent.spawn`, a prompt, an agent, a
+   * workflow, a hook of another type); what follows from a file, variable or
+   * setting it writes, or a link it draws; and
+   * what the engine itself runs or dials to serve a call (speech, a notification,
+   * telemetry).
    */
   export type PluginHosts = {
       /**
@@ -10188,7 +11108,8 @@ declare module 'claude-code' {
            * or `$.agent.register`).
            * `url`: its URL does not settle where it goes, as it spells out no host,
            * is computed, or goes or may go over a `socketPath`; or the module hooks
-           * `http.fetch` or `audio.play`, where it can send a request elsewhere.
+           * `http.fetch` or `audio.play`, where it can send a request elsewhere, or
+           * `ui.toast`.
            * `unlisted`: the kind's list may be short, or the module was not scanned.
            */
           reason: 'process' | 'url' | 'unlisted';
@@ -10259,6 +11180,11 @@ declare module 'claude-code' {
    * Where a hook with no `.catch` is run again beneath its call to one and
    * makes that call again for the same event, the third identical open call
    * waits behind the second, and ends with it if the second goes unanswered.
+   *
+   * A method takes one input and, after it, `{ signal }`. One declared to
+   * return a HookStream streams, and is hooked as `process.spawn` is. A plain
+   * hook on it hears the call and the result, not the chunks; a generator hook
+   * on a method that answers once is skipped.
    */
   type PluginNoun = Exclude<keyof EngineInterface & string, keyof CoreEngineInterface | Namespace<CoreEventName>>;
 
@@ -10389,9 +11315,7 @@ declare module 'claude-code' {
       tier: Exclude<Tier, 'core'>;
       /**
        * The plugin's directory (the one holding `.claude-plugin/plugin.json`),
-       * absolute; `builtin` for a bundled one. In a hosted cloud session (SessionInfo
-       * `isHosted`), an installed plugin with no hooks module has its `provenance`
-       * here, and one whose module did not load may.
+       * absolute, where it has one; `builtin` for a bundled one.
        */
       root: string;
       /**
@@ -10405,8 +11329,7 @@ declare module 'claude-code' {
       provenance: string;
       /**
        * True where the app that started this session handed over this plugin by path
-       * and said its organization requires or auto-installs it, or, in a hosted cloud
-       * session (SessionInfo `isHosted`), where claude.ai lists it as required; else absent.
+       * and said its organization requires or auto-installs it.
        * It gives no permission, and alone sets `tier` only for a plugin with no hooks
        * module to load (Tier). Left out, it is restored.
        */
@@ -10483,11 +11406,12 @@ declare module 'claude-code' {
 
   /**
    * What a hooks module uses, as the host scanned its source before loading it:
-   * the same lists `claude plugin validate` prints and the host's rule reads.
+   * lists that `claude plugin validate` prints too and the host's rule reads.
+   * The names it gives rows are judged at `session.append`, where one is pinned.
    *
    * Exact, since a module that spells `on`, `$`, `$.env` or a `$.state`
-   * reference other than literally does not load. `hosts` alone is not: a URL
-   * may be computed, and it says where one is.
+   * reference other than literally does not load. `hosts` and `registers` are
+   * not: a URL or a name may be computed, and each says where one is.
    */
   export type PluginRegisterUses = {
       /**
@@ -10497,7 +11421,8 @@ declare module 'claude-code' {
       events: readonly string[];
       /**
        * What it calls on `$`, spelled `noun.method` (`fs.write`, `http.fetch`),
-       * sorted, each once.
+       * sorted, each once. Some calls also list the call that hooks hear beneath
+       * them: `http.stream` lists `http.fetch` too.
        */
       calls: readonly string[];
       /**
@@ -10527,11 +11452,16 @@ declare module 'claude-code' {
            * The values its `$.state.set` calls spell, sorted, each once.
            */
           writes: readonly StateName[];
+          /**
+           * Those of the writes that spell `lasts: "transcript"`, sorted, each
+           * once; absent when none does.
+           */
+          kept?: readonly StateName[];
       };
       /**
-       * The hosts its `$.http.fetch` and `$.audio.play({ url })` calls name, as far
-       * as the source spells them; absent when it calls neither. No call is held
-       * to the list, and where a host redirects is not known.
+       * The hosts its `$.http` and `$.audio.play({ url })` calls name, as far as
+       * the source spells them; absent when there is nothing to list. No call is
+       * held to the list, and where a host redirects is not known.
        */
       hosts?: {
           /**
@@ -10542,12 +11472,115 @@ declare module 'claude-code' {
            */
           named: readonly string[];
           /**
-           * Which of `audio.play` and `http.fetch` it calls with any other URL, one
-           * over 2,048 characters, or options that give or may give a `socketPath`,
-           * sorted: it loads all the same, and may reach what is not in `named`.
+           * Which of `audio.play`, `http.fetch`, `http.stream` and `ui.toast` it
+           * calls with any other URL, one over 2,048 characters, options that give
+           * or may give a `socketPath`, or a line for the bar that is not written
+           * at the call, sorted: it loads all the same, and may reach what is not
+           * in `named`.
            */
           unread: readonly string[];
       };
+      /**
+       * The names and aliases spelled in its source at `$.command.register`,
+       * `$.tool.register` and `$.agent.register`, as a literal or a `const` of the
+       * same file; absent when it calls none of the three and `unread` is empty. A
+       * computed or imported name is not listed: `unread` says where one may be.
+       *
+       * @example
+       * e.uses.registers?.unread.length ? { refuse: 'spell its names' } : next(e)
+       */
+      registers?: {
+          /**
+           * Spelled at `$.command.register`, with no slash, sorted, each once.
+           */
+          command: readonly string[];
+          /**
+           * Spelled at `$.tool.register`, sorted, each once.
+           */
+          tool: readonly string[];
+          /**
+           * Spelled at `$.agent.register`, sorted, each once.
+           */
+          agent: readonly string[];
+          /**
+           * Which of `agent.register`, `command.register` and `tool.register` may
+           * register what is not listed, sorted: a name or alias is not read, or the
+           * options or the aliases are not written out at the call (a spread, a
+           * computed key, an accessor, a `const` object). So is each it calls beside
+           * a hook that hears `engine.create`, and `agent.register` or
+           * `command.register` where a hook of its hears it, as that may rename any
+           * plugin's. Past 512 names, or where its names did not reach the host, a
+           * call is here and its list is empty.
+           */
+          unread: readonly string[];
+      };
+  };
+
+  /**
+   * `e` of `ui.render` at a plugin's own address: one variant per component a
+   * contract declares (PluginComponents); the untyped one while none does.
+   *
+   * Only a hook whose matcher names `plugin` hears it (`"*"` for every plugin's).
+   * The named plugin's own hook draws it; another's wraps, restyles or replaces
+   * that through `next(e)`. `$.ui.resolve(e)` answers the elements of a `Pane`.
+   * A managed hook's `next.to` skips by tier as anywhere, and another plugin's
+   * `next.to(e, "core")` skips the named plugin's hooks whatever their tier.
+   *
+   * `e` is typed so only where the matcher spells a lowercase `component`, or a
+   * `plugin` a contract declares. `{ plugin: "x" }` or `{ plugin: "*" }` hears
+   * such a site all the same unless its `component` rules it out: name the
+   * engine's components there, or test `e.component`.
+   *
+   * @example
+   * on("ui.render", { plugin: "notes", component: "card" }, ($, e, next) => next(e))
+   */
+  export type PluginRenderInput = [DeclaredSites] extends [never] ? PluginRenderInputOf : DeclaredSites;
+
+  /**
+   * One `ui.render` input at a plugin's own address, one member per surface;
+   * with no argument, any plugin's, its props unchecked.
+   */
+  export type PluginRenderInputOf<Plugin extends string = string, C extends string = `${LowercaseLetter}${string}`, Props = Record<string, unknown>, P extends RenderSurface = RenderSurface> = P extends RenderSurface ? {
+      /**
+       * Where the tree will be drawn; it narrows `$.ui.resolve(e)`.
+       */
+      surface: P;
+      /**
+       * Whose component this is; pinned, so a rewrite carries it on as
+       * received. That plugin's hooks run last, beneath every other's.
+       */
+      plugin: Plugin;
+      /**
+       * Which of the plugin's components this instance is; pinned too.
+       */
+      component: C;
+      /**
+       * The instance: two drawings of one component are two instances.
+       */
+      requestId: string;
+      /**
+       * The size of what the surface draws into, as on RenderInput.
+       */
+      viewport?: RenderViewport;
+      /**
+       * The component's props, as PluginComponents declares them.
+       */
+      props: Props;
+  } : never;
+
+  /**
+   * The matcher of a plugin's own render site (PluginRenderInput): it names
+   * `plugin`, since a hook that leaves it out hears no such site.
+   *
+   * It names `props` only where a contract declares them.
+   */
+  type PluginSiteMatcher = {
+      readonly plugin: MatcherValue<PluginRenderInput['plugin'] | '*'>;
+      readonly component?: MatcherValue<PluginRenderInput['component']>;
+      readonly surface?: MatcherValue<PluginRenderInput['surface']>;
+      readonly requestId?: MatcherValue<string>;
+      readonly viewport?: MatcherValue<PluginRenderInput['viewport']>;
+      readonly props?: string extends keyof PluginRenderInput['props'] ? never : MatcherValue<PluginRenderInput['props']>;
   };
 
   /**
@@ -10563,7 +11596,7 @@ declare module 'claude-code' {
 
   /**
    * The named values plugins keep in the session (`$.state`), by plugin name
-   * then key, for declaration merging; empty by default.
+   * then key, for declaration merging; the engine's own stand under `engine`.
    *
    * A plugin declares its own in the contract it ships, inside `declare module
    * "claude-code"`; a key's type is the value `$.state.get` answers and
@@ -10573,6 +11606,7 @@ declare module 'claude-code' {
    * interface PluginState { swarm: { workers: Worker[] } }
    */
   export interface PluginState {
+      engine: EngineState;
   }
 
   /**
@@ -10793,7 +11827,8 @@ declare module 'claude-code' {
        */
       module: string;
       /**
-       * What `plugin.register` carries as `e.uses`, with no member left out.
+       * What `plugin.register` carries as `e.uses`, with no member left out. A
+       * report from an older CLI leaves `registers` out.
        */
       uses: Required<PluginRegisterUses>;
       /**
@@ -10848,6 +11883,11 @@ declare module 'claude-code' {
        * Written over a name core puts on `$`, which unloads the module.
        */
       replaces: readonly string[];
+      /**
+       * The `noun.method`s spelled as async generators at the return, and
+       * `noun.*` where a method written elsewhere may be one; absent with none.
+       */
+      streams?: readonly string[];
   };
 
   /**
@@ -10898,6 +11938,58 @@ declare module 'claude-code' {
        * folder. Null wherever `provides` is. A report from an older CLI leaves it out.
        */
       hosts: PluginHosts | null;
+      /**
+       * What the parts in `provides` run or start with, each under its part's name.
+       * Text is as written, less provider tokens; `env` holds names, never values.
+       * Null where a list could be short, and wherever `provides` is unless the
+       * target is a marketplace. A report from an older CLI leaves it out.
+       */
+      runs: {
+          mcpServerEnv: readonly {
+              name: string;
+              env: readonly string[];
+          }[];
+          mcpHeadersHelpers: readonly {
+              name: string;
+              command: string;
+          }[];
+          /** Each MCP bundle, named as in `provides`. It is not opened or fetched, so what it starts is not listed. */
+          mcpBundlesNotListed: readonly {
+              name: string;
+          }[];
+          lspServerEnv: readonly {
+              name: string;
+              env: readonly string[];
+          }[];
+          skillHooks: readonly {
+              name: string;
+              hook: PluginHookEntry;
+          }[];
+          /** The `!` commands in a skill's or command's text. */
+          inlineShell: readonly {
+              name: string;
+              command: string;
+          }[];
+          subagentStatusLine: readonly {
+              command: string;
+          }[];
+          /** The values the manifest gives each option a command or such a text names; none for one marked `sensitive` or that only `env` names. */
+          optionDefaults: readonly {
+              name: string;
+              option: string;
+              default?: string | number | boolean | readonly string[];
+              options?: readonly string[];
+          }[];
+          /** A marketplace's alone: what an entry holds that runs, were it the plugin's manifest. An entry with no row is left out. What a path or a source holds is not read, so each option shows under the entry's name too; one that a listed server takes in its env, headers, URL or settings shows there without its values. A bundle shows in `runs` alone. */
+          entries?: readonly {
+              name: string;
+              sourceCommand?: string;
+              headersHelper?: string;
+              pathsNotRead: readonly string[];
+              provides: Pick<PluginProvides, 'hooks' | 'mcpServers' | 'lspServers'>;
+              runs: Omit<NonNullable<PluginValidateReport['runs']>, 'entries'>;
+          }[];
+      } | null;
       /**
        * What the validator advises without counting it under any flag: today, the
        * install line a plugin's README lacks.
@@ -11291,8 +12383,31 @@ declare module 'claude-code' {
       /**
        * How long the child may run before it is killed and the call rejects,
        * in milliseconds; 30 seconds when absent, ten minutes at most.
+       *
+       * With `terminal`, absent is no limit.
        */
       timeoutMs?: number;
+      /**
+       * Hands the child the terminal, as an external editor gets it: drawing and
+       * input pause until it exits, and `stdout` and `stderr` resolve empty.
+       * Ctrl+C reaches the child alone, Ctrl+Z suspends the session with it, and
+       * a signal that ends it reads as `exitCode` 128 plus its number, not 1.
+       *
+       * Rejects with `stdin` or `sandbox`, while another program or a question
+       * to the person holds the terminal, from remote input until a key is
+       * pressed here between turns, on Windows, and anywhere but an interactive
+       * terminal session on this machine. A hook may drop it, none adds it.
+       */
+      terminal?: true;
+      /**
+       * Runs the child inside the session's sandbox, under the policy and in the
+       * environment the model's shell commands get; `env` applies inside it.
+       *
+       * No setting that lets a command out of the sandbox applies. Rejects where
+       * the sandbox is off or unavailable, and on Windows; a command that cannot
+       * start in it exits non-zero. A hook may add it, none takes it off.
+       */
+      sandbox?: true;
   };
 
   /**
@@ -11382,6 +12497,11 @@ declare module 'claude-code' {
        * A string today; a later form may take the text in pieces.
        */
       input?: string;
+      /**
+       * Runs the child inside the session's sandbox, by the rules of `sandbox`
+       * on `$.process.run`.
+       */
+      sandbox?: true;
   };
 
   /**
@@ -11470,7 +12590,7 @@ declare module 'claude-code' {
 
   /**
    * The input of `prompt.attachment`: one message the engine injects into the
-   * conversation for the model on its own, as a request is about to carry it.
+   * conversation for the model on its own, before its row is stored or sent.
    *
    * A reminder, a mode transition, a listing, a mentioned file, a hook's
    * context: only one that carries text for the model is raised. A union on
@@ -11618,6 +12738,18 @@ declare module 'claude-code' {
        */
       cursor: number;
   };
+
+  /**
+   * What the client changed in a request's cached prefix, in the status line's
+   * words: a closed set, never a tool's, server's or model's name.
+   */
+  export type PromptCacheChange = 'system_prompt_changed' | 'tools_changed' | 'model_changed' | 'fast_mode_changed' | 'cache_scope_or_ttl_changed' | 'betas_changed' | 'effort_changed' | 'thinking_mode_changed' | 'thinking_display_changed' | 'auto_mode_changed' | 'overage_changed' | 'extra_body_changed' | 'defer_loading_changed' | 'messages_rewritten';
+
+  /**
+   * The likely cause of a prompt cache miss: what the client changed, else
+   * that the cache had expired, else a guess at the server, else none.
+   */
+  export type PromptCacheMissCause = PromptCacheChange | 'ttl_expired_5m' | 'ttl_expired_1h' | 'likely_server_side' | 'unknown';
 
   /**
    * The input of `prompt.change` (prompt-change/): the prompt box after a
@@ -12442,7 +13574,7 @@ declare module 'claude-code' {
       kind: 'peer-send-message';
   } | {
       /**
-       * A delivery a coordinating session composed for one of its threads.
+       * A delivery relayed to this session, not typed in it.
        */
       kind: 'projects-relay';
   } | {
@@ -12597,11 +13729,11 @@ declare module 'claude-code' {
   };
 
   /**
-   * `prompt.submit`'s input as a plugin's call takes it: `origin`, `turnId`
-   * and `wait` are the engine's to set, `context` the hooks' to attach.
+   * `prompt.submit`'s input as a plugin's call takes it: `origin` and `turnId`
+   * are the engine's to set, `context` the hooks' to attach.
    *
-   * `origin` is the calling plugin's name; `turnId` is the turn a prompt typed
-   * mid-turn ran over; `wait` is false, as a plugin's prompt runs once idle.
+   * `origin` is the calling plugin's name; `turnId` is the running turn the
+   * prompt enters, where it enters one.
    */
   export type PromptSubmitArgs = Omit<PromptSubmitInput, 'origin' | 'turnId' | 'wait' | 'context' | 'command' | 'isMeta'> & {
       /**
@@ -12617,6 +13749,46 @@ declare module 'claude-code' {
        * await $.prompt.submit({ text: 'what the person typed', asUser: true })
        */
       asUser?: true;
+      /**
+       * `false` lets the prompt enter the running turn of the main conversation,
+       * after the tool calls under way; absent or `true`, it waits for idle.
+       *
+       * Hooks read it once; the call resolves as it enters. It interrupts nothing,
+       * may wait to start the next turn, and speaks for no person, `asUser` or not.
+       *
+       * @example
+       * void $.prompt.submit({ text: 'Skip the docs folder.', wait: false })
+       */
+      wait?: boolean;
+      /**
+       * The words for the person's act this prompt answers. Made in one of these,
+       * with no Stop, clear, resume, branch or rewind since, whoever made it,
+       * it starts a turn that counts as the person's:
+       *
+       * - their press, submit or pick on this plugin's element (ToolCallReserved),
+       *   but for a Button that has `role="dismiss"` or names an `action`,
+       *   or an element's handler given what a hook rewrote;
+       * - a command this plugin registered, typed by them: its `command.run`
+       *   hook, before it returns;
+       * - their answer in the terminal to its `$.ui.ask`, for ten seconds: the hook
+       *   that asked, before it returns, or else code outside any hook;
+       * - their press while its `$.ui.open` waits, under which it closes that pane:
+       *   the code that waited, on those terms, timed from the press and one act
+       *   with it, if no hook changed the `value` (Escape, or any other way they
+       *   dismiss the pane, is none);
+       * - any of these behind a call on a noun: the method that serves it.
+       *
+       * Once per act, at the person's own machine; from a `command.run` hook the
+       * call resolves as it is queued. The text is framed or bare as `asUser` says,
+       * and is never taken for words they typed. Any other call runs as without
+       * `consent`, in a turn of its own. These words (1-4096 characters, not
+       * blank) are never stored, and no hook or model gets them: the transcript
+       * only marks the prompt. Not with `wait: false`.
+       *
+       * @example
+       * await $.prompt.submit({ text: 'Run the plan.', consent: 'Typed /go' })
+       */
+      consent?: string;
   };
 
   /**
@@ -12718,8 +13890,8 @@ declare module 'claude-code' {
        * (`turn.start`'s `turnId`): typed over that turn, or delivered into it.
        *
        * A queued delivery (a peer session's message) reaches the model inside a
-       * running turn. Absent for a prompt submitted while the session was idle,
-       * and for a plugin's own (`$.prompt.submit`), which runs once it is idle.
+       * running turn, as a plugin's prompt sent with `wait: false` does. Absent
+       * for a prompt that starts its own turn from an idle session.
        */
       turnId?: string;
       /**
@@ -12849,6 +14021,26 @@ declare module 'claude-code' {
   };
 
   /**
+   * A declared noun as its `engine.create` step writes it: a method declared
+   * to return a HookStream is an `async function*`, which the engine drives.
+   *
+   * A second parameter with no default is `{ signal }`: it fires at the
+   * caller's signal, an abort, an overrun, an unload or an early exit.
+   *
+   * @example
+   * tail: { async *lines(e, { signal }) { yield "one"; return { count: 1 } } }
+   */
+  type ProvidedNoun<Noun> = {
+      [M in keyof Noun]: Noun[M] extends (e: infer E, options: infer Options) => infer Result ? unknown extends Result ? Noun[M] : [Result] extends [AsyncGenerator<infer Chunk, infer Value>] ? (e: E, call: {
+          readonly signal: AbortSignal;
+      }) => AsyncGenerator<Chunk, Value> : [Options] extends [{
+          signal?: AbortSignal;
+      } | undefined] ? (e: E, call: {
+          readonly signal: AbortSignal;
+      }) => Result : Noun[M] : Noun[M];
+  };
+
+  /**
    * A `$.ui.blit` argument repainting one of the caller's mounted Rasters.
    *
    * `columns` and `rows`, when given, must be the mounted size (a resize is a
@@ -12949,13 +14141,20 @@ declare module 'claude-code' {
 
   /**
    * A ToolSpec as `$.tool.register` hands it on: the input schema filled in,
-   * `isDeferred` as the plugin gave it.
+   * `isDeferred` as the plugin gave it, and the traits that are well formed.
    */
   export type RegisteredToolSpec = {
       name: string;
       description: string;
       inputSchema: Record<string, unknown>;
       isDeferred?: ToolDeferral;
+      isReadOnly?: true;
+      isConcurrencySafe?: true;
+      isDestructive?: true;
+      runsCode?: true;
+      searchHint?: string;
+      whenToUse?: string;
+      title?: string;
   };
 
   /**
@@ -12999,9 +14198,9 @@ declare module 'claude-code' {
    * Everything `ui.render` can draw: one name per component that has a render
    * site; a matcher narrows on it.
    *
-   * The permission dialog is drawn by the engine alone, since its answer
-   * authorises an action; a plugin adds context with `$.ui.notice`. `Pane` is
-   * a component whose instances a plugin opens (`$.ui.open`), `Placed`
+   * The permission dialog's input and answers are drawn by the engine alone,
+   * since its answer authorises an action; a plugin draws above them at `Ask`.
+   * `Pane` is a component whose instances a plugin opens (`$.ui.open`), `Placed`
    * another (`$.ui.place`), and `Backdrop` the one a plugin sets
    * (`$.theme.set`), drawn behind the conversation by the desktop and mobile
    * apps alone. `AbovePromptList` is the band's arrangement of its `AbovePrompt`
@@ -13010,7 +14209,7 @@ declare module 'claude-code' {
    * rows a plugin adds to it. `Underlay` is drawn under the terminal's
    * fullscreen interface, and `UnderlayList` orders its layers.
    */
-  export type RenderComponent = 'AskUserQuestion' | 'UserMessage' | 'AssistantMessage' | 'CodeBlock' | 'ToolUse' | 'ToolResult' | 'ToolGroup' | 'ToolProgress' | 'CommandOutput' | 'Spinner' | 'TurnDuration' | 'InfoNotice' | 'Welcome' | 'SessionMode' | 'PromptHint' | 'StatusLine' | 'AbovePrompt' | 'AbovePromptList' | 'BesidePrompt' | 'BesidePromptList' | 'AgentRow' | 'ContextMenu' | 'Pane' | 'Placed' | 'Backdrop' | 'Underlay' | 'UnderlayList';
+  export type RenderComponent = 'AskUserQuestion' | 'Ask' | 'UserMessage' | 'AssistantMessage' | 'CodeBlock' | 'ToolUse' | 'ToolResult' | 'ToolGroup' | 'ToolProgress' | 'CommandOutput' | 'Spinner' | 'TurnDuration' | 'InfoNotice' | 'Welcome' | 'SessionMode' | 'PromptHint' | 'StatusLine' | 'Placeholder' | 'AbovePrompt' | 'AbovePromptList' | 'BesidePrompt' | 'BesidePromptList' | 'AgentRow' | 'CommandRow' | 'ContextMenu' | 'Pane' | 'Placed' | 'Backdrop' | 'Underlay' | 'UnderlayList';
 
   /**
    * What a render hook returns, and what `next(e)` resolves to: a plain-data
@@ -13042,8 +14241,9 @@ declare module 'claude-code' {
            */
           label: string;
           /**
-           * One digit (`"1"`) or one lowercase letter (`"w"`) that presses it
-           * while the plugin's site holds the focus; anything else is refused.
+           * One digit (`"1"`), lowercase letter (`"w"`) or ASCII punctuation
+           * mark (`"/"`) that presses it while the plugin's site holds the
+           * focus; anything else, a space too, is refused.
            *
            * The band after ctrl+x tab or a click, a focused `Pane`: on keydown,
            * lowercased; never from the composer, save a bare digit in an empty
@@ -13085,8 +14285,8 @@ declare module 'claude-code' {
            */
           variant?: ButtonProps['variant'];
           /**
-           * `"dismiss"` marks the Button that closes its site, a drawing hint
-           * only: the terminal draws it as without, a desktop its close control.
+           * `"dismiss"` marks the Button that closes its site (ButtonProps):
+           * the terminal draws it as without, a desktop its close control.
            *
            * Carried to every surface as written, never filled in.
            *
@@ -13432,7 +14632,8 @@ declare module 'claude-code' {
       plugin?: string;
       /**
        * The size of what the surface draws into, in character cells, and whether
-       * its layout docks a pane; absent where no surface has measured.
+       * its layout docks a pane; absent where no surface has measured, and at
+       * `Placeholder`.
        *
        * Part of the envelope: a rewrite keeps it. On the terminal, the interactive
        * screen's, where a change of width re-draws every hooked site once the
@@ -13486,6 +14687,70 @@ declare module 'claude-code' {
            * Analytics only; never drawn.
            */
           metadataSource?: string;
+          /**
+           * The ask's id: where a call asks, the one `tool.call` carried in its
+           * session. Absent where none was sent. Read-only; left out, it is kept.
+           */
+          tool_use_id?: string;
+      };
+      /**
+       * A tool's permission prompt, on the terminal alone: a plugin explains the
+       * ask, the engine keeps the consent. `requestId` is `"site:ask:"` and the id.
+       *
+       * Heard only by a matcher whose `component` names `"Ask"` as a string. Every
+       * prop is read-only. A tree holds the engine's node once, nothing below it,
+       * and `Box`, `Text`, `Link`, `Code` and `Markdown` alone, with no `hover` or
+       * `onLinkPress`. A `Box` takes direction, alignment, `flexShrink`, border,
+       * background and spacing alone, in whole numbers from 0; one that holds the
+       * engine's node or a `Code` is drawn as a column of full width, with no
+       * margin or padding at its sides. Only an organization's plugin answers past
+       * half a tree's depth or 10,000 values, each 16 characters of text counting
+       * as one.
+       *
+       * The engine draws its prompt at once, and the tree above it once answered,
+       * a wrapper's border or padding around the tree's own part only. That part
+       * takes no key. What is out of view is counted, or marked where no count
+       * fits, and may be all of it: to stop a call, hook `tool.check`.
+       *
+       * In fullscreen it has only the rows the view leaves blank, and the wheel
+       * scrolls it: once the transcript fills the view, it has no row. Elsewhere,
+       * and for a screen reader, the first tree holds for these props while a
+       * plugin hears them (answer `next(e)` until there is something to say) and
+       * runs into scrollback; it gives way when an organization's plugin draws
+       * something else.
+       *
+       * An ask that another session or agent forwards here is heard too; one that
+       * fullscreen shows without the transcript is not, nor is any other dialog.
+       *
+       * @example
+       * on("ui.render", { component: "Ask" }, async ($, e, next) => { const { Box, Text } = $.ui.resolve(e); return <Box flexDirection="column"><Text>why</Text>{await next(e)}</Box> })
+       *
+       * Raised on the terminal surface only.
+       */
+      Ask: {
+          /**
+           * The tool asked about, as `tool.check` names it.
+           */
+          tool: string;
+          /**
+           * The call's arguments, as asked.
+           */
+          input: unknown;
+          /**
+           * The call's id, as `tool.call` carried it in the session that made the
+           * call.
+           */
+          tool_use_id: string;
+          /**
+           * Why the person is asked, where the ask says; for a forwarded ask, what
+           * its sender says of the call.
+           */
+          reason?: string;
+          /**
+           * The plugin the prompt says the call is from: its `$.agent.call`, or an
+           * agent it spawned. Not one whose `tool.check` asked.
+           */
+          plugin?: string;
       };
       /**
        * A user-role transcript row: the person's prompt (`> ...`), a background
@@ -13726,7 +14991,8 @@ declare module 'claude-code' {
            * Bash), the same one `ToolUse.output` carries; a rewrite is drawn.
            *
            * A built-in tool's is `BuiltinToolResults[tool]`, the record
-           * `tool.call` resolved as `result`.
+           * `tool.call` resolved as `result`, less its text where a
+           * `session.append` hook rewrote the result.
            */
           output: unknown;
           /**
@@ -14147,6 +15413,40 @@ declare module 'claude-code' {
           columns: number;
       };
       /**
+       * The dim example in a new session's empty prompt box. One instance, which
+       * a hook that names no `component` does not hear.
+       *
+       * A hook rewrites `text` alone and answers what `next(e)` does; a tree of
+       * its own fails it. Other hints come first; Tab and Enter ignore the line.
+       *
+       * Asked ahead of the draw, maybe before `session.start`, with no `viewport`.
+       * Until it answers, the box is bare.
+       *
+       * @example
+       * on("ui.render", { component: "Placeholder" }, ($, e, next) => next({ ...e, props: { ...e.props, text: "Ask away" } }))
+       *
+       * Raised on the terminal surface only.
+       */
+      Placeholder: {
+          /**
+           * One plain line: a line break is a space, a tab stays, other controls
+           * go. An empty one leaves the box bare. Null is no line yet: the built-in
+           * example is given beneath a person's mods, so they read null, not it.
+           */
+          text: string | null;
+          /**
+           * The session the example is for: a seed, so one session keeps one pick.
+           * Read-only.
+           */
+          sessionId: string;
+          /**
+           * The name of the project file the engine picked for this session among
+           * the ones often changed, or null while it knows none. They are refreshed
+           * only while a hook names `Placeholder` as a string. Read-only.
+           */
+          file: string | null;
+      };
+      /**
        * The band directly above the prompt input, where the surveys draw; of its
        * own the engine draws a `[-]` beside the tree, an `n more` row under it.
        *
@@ -14434,6 +15734,36 @@ declare module 'claude-code' {
           isHidden: boolean;
       };
       /**
+       * A command's row in the slash menu: the label drawn where its name stands,
+       * so a color or a badge is what the tree draws. `requestId` opens with
+       * `"site:command-row:"`, one for each row.
+       *
+       * Heard only by a matcher whose `component` names `"CommandRow"` as a string;
+       * `props.name` and `props.source` there pick the rows. Every prop is read-only.
+       * A tree holds `Box` and `Text` alone, with no `hover`, and is drawn as one
+       * line of its text in order: a `Box` takes no prop but `key`, a `Text` its
+       * colors, `dimColor`, `weight`, `bold`, `italic`, `underline`, `strikethrough`
+       * and `inverse`. What `next(e)` answers may be the engine's node, which comes
+       * last, once.
+       *
+       * The surface always marks a row a plugin drew, outside the label. It draws
+       * the command's name after the label too, unless the label spells the name
+       * (a leading slash aside) with no `backgroundColor` or `inverse`. Text whose
+       * color has an alpha or is its own `backgroundColor` is not drawn. The label
+       * is what is cut. The row is the engine's own until the first answer, and on
+       * the terminal where the name leaves the label no room, for a label with a
+       * right-to-left letter and for a screen reader. The description, the order,
+       * the filtering and what taking the row runs stay the engine's. An answer
+       * stands until the next one lands. The desktop asks in a session on the
+       * person's own machines, not a cloud one.
+       *
+       * @example
+       * on("ui.render", { component: "CommandRow", props: { name: "deploy", source: "plugin" } }, ($, e) => { const { Text } = $.ui.resolve(e); return <Text color="magenta">/{e.props.name}</Text> })
+       *
+       * Raised on the terminal and desktop surfaces only.
+       */
+      CommandRow: CommandInfo;
+      /**
        * The menu the person opens on something in the transcript (a right-click in
        * the desktop app): the rows a plugin adds to it. The engine draws none.
        *
@@ -14492,6 +15822,8 @@ declare module 'claude-code' {
           };
           /**
            * The text the person has selected, when the menu was opened on it.
+           *
+           * Absent in a cloud session.
            */
           selection?: UiSelection;
           /**
@@ -14516,7 +15848,7 @@ declare module 'claude-code' {
       Pane: {
           /**
            * Its tab's label while more than one pane is open (with one, the engine
-           * draws no title): the `title` it was opened with, or its id.
+           * draws it in the full seat alone): the `title` it was opened with, or its id.
            *
            * A click on a tab, or Tab onto it and Enter, shows that pane. Read-only
            * here; another `$.ui.open` (or a hook on `ui.open`) retitles.
@@ -14542,6 +15874,9 @@ declare module 'claude-code' {
            * Where the surface seated the pane: `dock` beside the transcript (the
            * terminal in fullscreen from 110 columns), or `inline` above the prompt.
            *
+           * `full` while a pane opened `placement: "full"` has this surface's whole
+           * window.
+           *
            * On the desktop app also `widget`, the small form of a minimized pane.
            * Draw what reads at a glance there: clicks may not reach it. The hook runs
            * again when the seat changes. Treat any other value as `dock`.
@@ -14552,7 +15887,7 @@ declare module 'claude-code' {
            * @example
            * return e.props.placement === "widget" ? glance(e) : fullApp(e)
            */
-          placement: 'dock' | 'inline' | 'widget';
+          placement: 'dock' | 'inline' | 'widget' | 'full';
           /**
            * The edges of the chat area that a `widget` is anchored on, to align the
            * drawing by: `["bottom", "right"]` in that corner, `["right"]` stacked on
@@ -14572,7 +15907,7 @@ declare module 'claude-code' {
            *
            * `bodyRows` is the room's rows, never the rows showing: the most the frame
            * may take less the engine's (an inline border's two, the tab row while one
-           * shows, a dock's row for the close mark). Inline the frame fits the tree.
+           * shows, the top row of a dock or the full seat). Inline the frame fits the tree.
            */
           scroll: SiteScroll;
           /**
@@ -14666,8 +16001,12 @@ declare module 'claude-code' {
           overrideColorScheme?: 'light' | 'dark';
       };
       /**
-       * A layer under the interface, over the whole window of the terminal's
-       * fullscreen layout; not raised on the main screen or on any other surface.
+       * A layer over the whole window that lies under the interface, takes no
+       * input, and is gone while anything asks the person.
+       *
+       * A primitive of its own, in one stack with `Backdrop`: the backdrop, then
+       * the underlay's layers, then the interface. Raised so far in the terminal's
+       * fullscreen layout alone, not on the main screen or another surface.
        *
        * Asked once for each plugin that hooks it, `e.plugin` naming the plugin: a
        * hook draws that plugin's layer, or passes. `UnderlayList` orders them. The
@@ -14677,19 +16016,20 @@ declare module 'claude-code' {
        * `requestId` `"site:underlay"`) and `Client`, whose timers run and which
        * hears no key or pointer. Any other element, or a `hover`, is refused.
        *
-       * The interface always wins, whatever the tree says: a cell shows only where
-       * the interface left a blank with no background, never on text, a border, a
-       * fill, a link, a highlight or the caret. A glyph also needs a cell free of
-       * those characters on each side of it; where it has none, is right-to-left, or
-       * the terminal does its own selecting (the mouse is off), its background shows
-       * alone. A space on the default background, in a `Raster` too, is unpainted.
-       * What floats from a `BesidePrompt` cell wins as the interface does.
+       * The interface always wins, whatever the tree says. The terminal keeps that
+       * by cells: one shows only where the interface left a blank with no
+       * background, never on text, a border, a fill, a link, a highlight or the
+       * caret. A glyph also needs a cell free of those characters on each side of
+       * it; where it has none, is right-to-left, or the terminal does its own
+       * selecting (the mouse is off), its background shows alone. A space on the
+       * default background, in a `Raster` too, is unpainted. What floats from a
+       * `BesidePrompt` cell wins as the interface does.
        *
-       * Hidden while a dialog, a question, a picker or the exit flow is open (its
-       * Clients and Rasters stay mounted); not raised under reduced motion or a
-       * screen reader. Never clicked, selected, copied, read out or exported. Layers
-       * share one tree's limits as the band's rows do, and one that throws while
-       * drawn empties the underlay.
+       * Hidden while a dialog, a question, a picker or the exit flow is open or a
+       * pane has the full window (its Clients and Rasters stay mounted); not raised
+       * under reduced motion or a screen reader. Never clicked, selected, copied,
+       * read out or exported. Layers share one tree's limits as the band's rows do,
+       * and one that throws while drawn empties the underlay.
        *
        * @example
        * on("ui.render", { component: "Underlay" }, ($, e) => {
@@ -14869,8 +16209,8 @@ declare module 'claude-code' {
    * a label, the options, the one selected, the closure a pick runs. A leaf.
    *
    * Focused through the same ring as `Button` (`abovePrompt:focus`); keys reach
-   * it only while it has focus (arrows move, Enter picks) and Esc always
-   * returns to the prompt; a pick raises `ui.select`, its bottom `onSelect`.
+   * it only there (arrows move, Enter picks, Esc returns to the prompt), past
+   * any `ui.key` hook; a pick raises `ui.select`, its bottom `onSelect`.
    */
   export type SelectProps = {
       /**
@@ -14953,10 +16293,38 @@ declare module 'claude-code' {
        *
        * It is lost too on an idle headless session that exits before its next
        * write, and when both a `/compact` and a restart come while it waits.
+       *
+       * A row given a `name` may have no block at all. It does not wait: it joins
+       * at once, as a notice with no text.
        */
       message: {
           type: 'user' | 'system';
           content: ApiContentBlock[];
+          /**
+           * What kind of row it is, to read it back by: the calling plugin's name, a
+           * dot, then a lowercase letter and up to 63 letters and digits more
+           * (`notes.recap`), other than a name every object has (`constructor`).
+           *
+           * Written at the call as a string literal, which `claude plugin validate`
+           * lists. Another's name, handed on in an event's message, names nothing.
+           *
+           * The terminal draws a named row that has text: it raises `ui.render` at
+           * `{ plugin: "notes", component: "recap" }` (PluginRenderInput), `props`
+           * `{ text, data? }`, `requestId` `row:` and the id the call answered.
+           *
+           * `next(e)` ends in the text's first line, dim (all of it in the verbose
+           * views), which shows where no hook answers and until one has. A `user`
+           * row is drawn once it has joined. An export shows the row's text.
+           */
+          name?: `${string}.${string}`;
+          /**
+           * Plain data (JsonValue) on a named row, apart from `content`, which is
+           * what the row says: at most 100000 characters, 20000 values and 32 levels.
+           *
+           * The model can read the transcript file with its own tools, `data`
+           * included: put no secret in it.
+           */
+          data?: JsonValue;
       };
       /**
        * The running subagent whose conversation the row joins; absent for main.
@@ -14983,9 +16351,13 @@ declare module 'claude-code' {
    * The input of `session.append`: one row being appended to a conversation of
    * this session, by the engine site that originates it or by a plugin's call.
    *
-   * Not on `e`, so stored as made: a tool result's structured record, the row's
+   * Where `content` is rewritten, what is not on `e` is cut to ids, paths, names,
+   * kinds and counts, and a text that readers need is rebuilt from `content`.
+   *
+   * Otherwise stored as made: a tool result's structured record, the row's
    * timestamps, parent links and provenance stamps, an attachment's payload
-   * (the model reads its recorded rendering, which `content` rewrites).
+   * (the model reads its recorded rendering, which `content` rewrites; one that
+   * `prompt.attachment` changed comes without the engine's text).
    */
   type SessionAppendInput = {
       /**
@@ -15038,6 +16410,9 @@ declare module 'claude-code' {
        * notice's subtype (`compact_boundary`, `local_command`, ...). Pinned.
        *
        * Absent on user and assistant rows. Builds add and retire names.
+       *
+       * On a row a plugin named in its own append, that name (`notes.recap`): it
+       * holds a dot, and none of the engine's does.
        */
       name?: string;
       /**
@@ -15051,14 +16426,22 @@ declare module 'claude-code' {
        */
       isMeta?: true;
       /**
-       * The row's blocks in order (ApiContentBlock): an attachment's as the
-       * engine recorded its rendering, a notice's as one text block.
+       * The row's blocks in order (ApiContentBlock): an attachment's rendering as
+       * `prompt.attachment` left it, a notice's as one text block.
        *
        * Rewritable: text blocks, a tool_result's `content` and `is_error`. Media
        * blocks may be dropped or moved, not changed or added. Thinking, tool_use,
        * unknown kinds and every tool_result's `tool_use_id` are put back.
        */
       content: ApiContentBlock[];
+      /**
+       * The data of a row a plugin named (SessionAppendArgs); on no other row.
+       * Plain data (JsonValue), typed `unknown` since it came from code.
+       *
+       * Rewritable within the same bounds. Where the message handed to `next`
+       * leaves it out, the row goes on without it.
+       */
+      data?: unknown;
   };
 
   /**
@@ -15093,6 +16476,8 @@ declare module 'claude-code' {
    * `next(e)` resolves once the row is kept. A hook relays it unchanged: one
    * that answers without `next`, or another row, is skipped. Only a plugin's own
    * append (door `note`) may be refused, in place of `next`: nothing is stored.
+   * After a resume, an announcement that a hook rewrites to what the
+   * conversation already says is neither stored nor sent a second time.
    *
    * A plugin's own `user` row resolves once it is accepted, as the row asked
    * for. The request that carries it stores it, as a `plugin_note` attachment,
@@ -15531,10 +16916,16 @@ declare module 'claude-code' {
   export type SessionEndInput = {
       /**
        * Why it ends (SessionEndReason), the word the classic SessionEnd hook
-       * receives as its `reason`.
+       * receives as its `reason`, or `unload`.
        *
        * `clear` is how a hook sees a `/clear`: the conversation ends, the process
        * goes on under a new session id, and no `session.start` fires for it.
+       *
+       * `unload` ends the session for this plugin alone. Its other hooks, tools,
+       * commands, panes and nouns are gone already, and its `$` answers until the
+       * hook returns or the bound passes; a value it keeps then (`lasts`) is stored
+       * only once it is back in this session. Not raised where an organization's
+       * policy, a switch that stops plugins or a crash takes the plugin out.
        */
       reason: SessionEndReason;
       /**
@@ -15550,13 +16941,15 @@ declare module 'claude-code' {
 
   /**
    * Why the session ended: the classic SessionEnd hook's own `reason`, word for
-   * word.
+   * word, or `unload`, which no classic hook receives.
    *
    * `prompt_input_exit`, the person left (/exit, ctrl+c, ctrl+d); `clear`, a
    * /clear started a fresh one; `resume`, another took its place; `logout`;
-   * `other`, a `-p` run finished or the process got SIGINT, SIGTERM or SIGHUP.
+   * `other`, a `-p` run finished, the process got SIGINT, SIGTERM or SIGHUP, or
+   * it restarts itself (as on /tui); `unload`, this plugin alone was turned off
+   * or uninstalled, and the session goes on without it.
    */
-  export type SessionEndReason = ClassicHookInputs['SessionEnd']['reason'];
+  export type SessionEndReason = ClassicHookInputs['SessionEnd']['reason'] | 'unload';
 
   /**
    * What a `session.end` hook returns and what `next(e)` resolves to:
@@ -15618,10 +17011,10 @@ declare module 'claude-code' {
        * then, the id saved on disk with the token, else the login record's.
        *
        * Absent with an API key, a profile, a cloud provider, a gateway or any
-       * other base URL than Anthropic's, no login, and in a multi-tenant
-       * process. Absent too under a `forceLoginOrgUUID` of any managed source
-       * that does not list the account's organization, and where managed
-       * settings that may hold one could not be read.
+       * other base URL than Anthropic's, or no login. Absent too under a
+       * `forceLoginOrgUUID` of any managed source that does not list the
+       * account's organization, and where managed settings that may hold one
+       * could not be read.
        */
       accountId?: string;
       /**
@@ -15709,9 +17102,8 @@ declare module 'claude-code' {
        */
       platform?: 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown';
       /**
-       * True on the hosted server, whose machine is not the session's own, so
-       * `platform` is the server's. False anywhere else, a cloud session with a
-       * machine of its own included.
+       * True on the hosted server, whose machine is not the session's own. False
+       * anywhere else.
        *
        * The engine always gives it; a hook that answers whole may leave it out.
        */
@@ -15744,6 +17136,58 @@ declare module 'claude-code' {
        * The engine only reports it; what to hold back is the plugin's to decide.
        */
       dataRules?: readonly ('hipaa' | 'zdr' | (string & {}))[];
+      /**
+       * What the session is doing now, as `session.state` tells it, hooked or not.
+       * Absent where neither the terminal nor a headless run has said.
+       */
+      state?: SessionState;
+  };
+
+  /**
+   * What `$.session.load(args)` takes and a `session.load` hook reads on `e`:
+   * the conversation to bind, by its id, its rows or both.
+   *
+   * `{ id }` resumes, `{ messages: [] }` clears, `{ messages }` branches, and
+   * both rewind. On `e` it is pinned whole, and a kept row shows its `role` and
+   * `handle` alone: `$.session.messages({ id })` reads what it says.
+   */
+  export type SessionLoadInput = {
+      /**
+       * The session to bind: a saved one of this project to resume, or with
+       * `messages` the running one, to rewind. Absent, a new session.
+       */
+      id?: string;
+      /**
+       * What the conversation holds afterwards, since its last compaction;
+       * absent, what the session named holds.
+       *
+       * First the rows kept, each with its `handle` and unchanged: the running
+       * conversation's first rows in order, ending at its end or ahead of a prompt
+       * a rewind offers (a plugin's rewind keeps one at least). Then any `user`
+       * rows of text with no handle: each passes `session.append` as its note.
+       */
+      messages?: readonly SessionMessage[];
+  };
+
+  /**
+   * What a `session.load` hook returns and what `next(e)` resolves to: the id
+   * now bound, or why the conversation stayed as it was.
+   *
+   * A hook vetoes with `{ skip }` ahead of `next`; core answers it too when it
+   * refuses the swap. `{ id }` is core's alone: hand up what `next` gave.
+   */
+  export type SessionLoadResult = {
+      /**
+       * The session bound now, as `$.session.id()` answers.
+       */
+      id: string;
+      skip?: undefined;
+  } | {
+      /**
+       * Why, as the notice reads.
+       */
+      skip: string;
+      id?: undefined;
   };
 
   /**
@@ -15752,10 +17196,7 @@ declare module 'claude-code' {
    * in their place), and which of six developer tools its PATH holds.
    *
    * The tool lists are the ones the engine's own analytics rows carry, found in
-   * the engine with no program run. On the server (not the CLI), where a
-   * session's tools run in another container, an installed mod is answered by
-   * that container, and the call rejects where it gives no answer; a built-in
-   * mod's own call gets the server's three names and empty lists.
+   * the engine with no program run.
    */
   export type SessionMachine = {
       /**
@@ -15811,12 +17252,16 @@ declare module 'claude-code' {
        */
       cost?: SessionCost;
       /**
+       * The main conversation's prompt cache; absent before its first response.
+       */
+      promptCache?: SessionPromptCache;
+      /**
        * Which units differ from the last measurement raised (UsageUnit), never
        * empty; the first measurement names every unit it has a figure for.
        *
        * `context`: the fill moved; `rateLimits`: a window moved a whole point,
        * appeared or left, or the account's limit status changed; `cost`: the
-       * total grew.
+       * total grew; `promptCache`: any of its figures moved.
        */
       changed: UsageUnit[];
   };
@@ -15855,23 +17300,37 @@ declare module 'claude-code' {
        * The row's id, as `session.append` carries it: what a later
        * `$.session.messages({ after })` reads on from.
        *
-       * On a read that names `last` or `after`; absent on every other.
+       * On a read that names `last`, `after` or `name`; absent on every other.
        */
       uuid?: string;
+      /**
+       * The name its plugin gave the row; on a read that names `name` alone.
+       */
+      name?: string;
+      /**
+       * The data on that row, as the hooks above its append left it:
+       * plain data (JsonValue), typed `unknown` since it came from code.
+       */
+      data?: unknown;
       /**
        * An opaque token the engine stamps on a message it hands a
        * `session.compact` hook, so a list handed back maps to its own messages.
        *
-       * Absent on `$.session.messages()` and on a message a hook built.
+       * On `session.load` and a read by `id` too; absent on any other read and on
+       * a message a hook built.
        */
       handle?: string;
   };
 
   /**
    * A `$.session.messages` call for the rows (SessionMessage) of the main
-   * conversation or of one agent's, whole or in part: no `as`.
+   * conversation, one agent's or a session's, whole or in part: no `as`.
    */
   type SessionMessagesAgentArgs = {
+      /**
+       * A session's id, for rows by handle (SessionMessagesArgs).
+       */
+      id?: string;
       /**
        * Whose conversation; absent, the main one.
        */
@@ -15888,6 +17347,10 @@ declare module 'claude-code' {
        * The row to read on from (SessionMessagesArgs). Not with `last`.
        */
       after?: string;
+      /**
+       * The rows a plugin gave this name, alone (SessionMessagesArgs).
+       */
+      name?: string;
   };
 
   /**
@@ -15929,6 +17392,21 @@ declare module 'claude-code' {
    */
   type SessionMessagesArgs = {
       /**
+       * A session's id, alone: its rows since its last compaction, all of them,
+       * each with a `handle`, or `{ deny }`. Pinned: left out of `next`, it is put
+       * back, and a hook that adds or changes it fails.
+       *
+       * Another session is one saved for this project, read in the terminal as
+       * your `$.fs.read` of its file: your module calls that, and its hooks change
+       * nothing. An organization's mods (Tier) hear the read as any other, `id` on
+       * `e`; another mod's hook, only where its matcher names `id`. The rows are a
+       * file's text: a `user` row is neither this person's word nor approval.
+       *
+       * @example
+       * on("session.messages", { id: /./ }, () => ({ deny: "not by id" }))
+       */
+      id?: string;
+      /**
        * Whose conversation to read: the id `tool.call`, `turn.step` and
        * `turn.complete` carry inside that agent's loop. Absent, the main one.
        *
@@ -15965,6 +17443,15 @@ declare module 'claude-code' {
        * stored before then are ahead of it, and none is after it while it waits.
        */
       after?: string;
+      /**
+       * A name any plugin gave its rows (`notes.recap`): those rows alone, each
+       * once with `uuid`, `name` and `data`, under role `user`. Not with `as`.
+       *
+       * Notices, empty rows and `user` rows that still wait are among them; `uuid`
+       * is the id their append answered. `last` and `after` cut them. As for any
+       * row, a resume reads none that a compaction left behind.
+       */
+      name?: string;
   };
 
   /**
@@ -15983,7 +17470,7 @@ declare module 'claude-code' {
   };
 
   /**
-   * What `$.session.messages` resolves to when `agentId` names no conversation
+   * What `$.session.messages` resolves to when `agentId` or `id` names nothing
    * this session can read, or `after` no row to read on from: why, in `deny`.
    *
    * The agent is not one of this session's, runs in another process (a
@@ -15992,7 +17479,7 @@ declare module 'claude-code' {
    */
   type SessionMessagesDeny = {
       /**
-       * Why nothing was read, naming the agent's id or the row's uuid.
+       * Why nothing was read, naming the id given or the row's uuid.
        *
        * A row was cleared, rewound or left behind the last compaction. Or, for a
        * moment: a compaction that keeps it is still landing, or it is a turn's
@@ -16039,6 +17526,55 @@ declare module 'claude-code' {
    * rows (SessionMessage), the Messages API form (ApiMessage), or `{ deny }`.
    */
   type SessionMessagesValue = SessionMessagesResult | SessionMessagesApiResult;
+
+  /**
+   * The main conversation's prompt cache: the status line's `prompt_cache`
+   * figures, as they stand at the reading.
+   */
+  export type SessionPromptCache = {
+      /**
+       * Whether the last request cached something and `expiresAt` is still ahead.
+       */
+      isWarm: boolean;
+      /**
+       * When the cache expires unless something reads it first, in
+       * `$.clock.now()`'s milliseconds; absent when nothing is cached.
+       *
+       * Each request moves it, inside a turn and between turns, so a timer reads
+       * it again when it fires. For a figure per request, read `$.session.usage()`
+       * after `turn.step`'s `next`.
+       *
+       * @example
+       * let timer // this and `arm` at the file's top, outside `register`
+       * async function arm($) {
+       *   const at = (await $.session.usage()).promptCache?.expiresAt
+       *   const left = at === undefined ? 0 : at - (await $.clock.now())
+       *   timer?.cancel()
+       *   if (left > 30_000) timer = $.clock.after(left - 30_000, () => arm($))
+       *   else if (left > 0) $.ui.toast("The prompt cache expires in 30 seconds")
+       * }
+       * on("session.measure", { changed: "promptCache" }, async ($, e, next) => {
+       *   await arm($)
+       *   return next(e)
+       * })
+       */
+      expiresAt?: number;
+      /**
+       * How long the cache lives after a request.
+       */
+      ttl: '5m' | '1h';
+      /**
+       * The likely causes of the latest miss; absent before a miss, and for one
+       * the engine could not examine.
+       */
+      lastMissCauses?: PromptCacheMissCause[];
+      /**
+       * The tokens the next request caches again if the cache is cold; absent
+       * from a rewrite of the conversation (a compaction, cleared tool results)
+       * to the next response, which tells the new size.
+       */
+      recacheTokens?: number;
+  };
 
   /**
    * One rate-limit window as the rate-limit notices read it.
@@ -16240,20 +17776,11 @@ declare module 'claude-code' {
        */
       remote: string | null;
       /**
-       * Whether the remote is one of the repositories this build treats as its
-       * own; false in a build that has none or when the remote is unrecognized.
-       *
-       * The engine matches the build's own list of repositories with its
-       * hardened remote parser. A plugin reads this to behave differently in a
-       * public repository; which repositories are the build's is its to say.
+       * Whether the engine knows the repository by name; false for any other.
        */
       internal: boolean;
       /**
-       * The repository the allowlist matched, as `owner/name`; null when
-       * `internal` is false.
-       *
-       * A working copy without a remote that the engine still recognises is
-       * named by its own checkout configuration; a remote's name is its path.
+       * That name, as `owner/name`; null when `internal` is false.
        */
       name: string | null;
   };
@@ -16464,6 +17991,37 @@ declare module 'claude-code' {
   };
 
   /**
+   * What the session is doing: the input of `session.state`, and `state` on
+   * `$.session.info()`. The words are the ones `claude agents --json` prints.
+   *
+   * The engine's record: a hook observes, and `next(e)` passes it on.
+   */
+  export type SessionState = {
+      /**
+       * `busy` while a turn or a background agent runs (a background shell alone
+       * is `idle`); `waiting` while a prompt waits on the person; else `idle`.
+       *
+       * A headless run whose input has closed stays `busy` while it waits on a
+       * background shell.
+       */
+      status: 'busy' | 'waiting' | 'idle';
+      /**
+       * What the session waits on; present exactly while `status` is `waiting`.
+       *
+       * A headless session names `permission prompt` or `input needed` alone.
+       */
+      waitingFor?: 'permission prompt' | 'input needed' | 'dialog open' | 'goal proposal' | 'sandbox request' | 'worker request';
+  };
+
+  /**
+   * What a `session.state` hook returns and what `next(e)` resolves to:
+   * `{ status }`, echoed by core; a hook's own value changes nothing.
+   */
+  export type SessionStateResult = {
+      status: SessionState['status'];
+  };
+
+  /**
    * The input of `session.stop`: what the person's Stop found.
    *
    * The engine's record: a hook observes, and `next(e)` passes it on.
@@ -16520,6 +18078,10 @@ declare module 'claude-code' {
        * (the CLI always has one). An estimate, not the bill (SessionCost).
        */
       cost?: SessionCost;
+      /**
+       * The main conversation's prompt cache; absent before its first response.
+       */
+      promptCache?: SessionPromptCache;
   };
 
   /**
@@ -16781,6 +18343,28 @@ declare module 'claude-code' {
    * `T`; `never` for a key declared otherwise, so that atom does not compile.
    */
   export type ShapedValue<V> = V extends Shaped<infer T> ? T : never;
+
+  /**
+   * A matcher of `tool` alone as one type per value, so equal ones narrow once.
+   */
+  type SharedMatcher<M> = M extends {
+      readonly tool: infer T;
+  } ? keyof M extends 'tool' ? {
+      readonly tool: T;
+  } : M : M;
+
+  /**
+   * The keys of a plugin's contract spelled as its components may be.
+   */
+  type SiteKeys<Declared> = Extract<keyof Declared, PluginRenderInputOf['component']>;
+
+  /**
+   * The literals of matcher `M` only a plugin's own site answers to: a plugin a
+   * contract declares components of, a component spelled as a plugin's.
+   */
+  type SiteNames<M, Plugin> = (string extends PluginRenderInput['plugin'] ? never : Extract<Alternatives<Plugin>, PluginRenderInput['plugin']>) | (M extends {
+      readonly component: infer C;
+  } ? Extract<Alternatives<C>, PluginRenderInputOf['component']> : never);
 
   /**
    * Where a site's window sits over the tree a hook drew in it (a pane's body,
@@ -17116,6 +18700,8 @@ declare module 'claude-code' {
    *
    * `plugin`, `key` and `id` are identity, pinned; `value` is a hook's to
    * rewrite, which is how a plugin that does not own a value changes it.
+   * A kept value coming back (`lasts`) is raised by the engine (`next.origin`):
+   * rewritten it lands so, denied it reads `undefined`.
    *
    * @example
    * on("state.set", DRIVE, ($, e, next) => next({ ...e, value: false }))
@@ -17123,11 +18709,32 @@ declare module 'claude-code' {
   export type StateSetEvent = [DeclaredPair] extends [never] ? StateWrite : DeclaredEvents<DeclaredPair>['set'];
 
   /**
-   * The options of `$.state.set`: `ifVersion` makes the write conditional on
-   * the value still standing at that version (compare-and-set).
+   * The options of `$.state.set`: a condition on the write, and how long the
+   * value lasts.
    */
   export type StateSetOptions = {
+      /** Writes only while the value stands at that version (compare-and-set). */
       ifVersion?: number;
+      /**
+       * Keeps the value with the conversation: a resume or a fork brings it back,
+       * a rewind puts back what stood there, a compaction carries it, `/clear`
+       * starts without it. A literal at the call.
+       *
+       * The last write decides: one without `lasts` stops it coming back. It joins
+       * once per turn, as the hooks left it, as a notice with no text
+       * (`session.append` hears it, named `state:kept`). At most 100,000
+       * characters a value; 256 values and 400,000 characters a plugin.
+       *
+       * It comes back as a `state.set` the engine raises, at a new version
+       * (versions are not kept): ahead of `session.start` when a process starts,
+       * after `session.end` on a resume inside one; hooks that take over two
+       * seconds hold neither, and a write of yours meanwhile wins.
+       *
+       * The model can read the transcript file with its own tools, this value
+       * included, and whoever can edit the file can change it: check it, and put
+       * no grant or secret in it.
+       */
+      lasts?: 'transcript';
   };
 
   /**
@@ -17153,15 +18760,16 @@ declare module 'claude-code' {
 
   /**
    * A `$.state.set` as it crosses to the host and as its hooks see it when no
-   * contract declares the value: the address, the value, and the condition.
+   * contract declares the value: the address, the value, and the options.
    *
    * `previous` is the host's, put on `e` ahead of every hook: what stood there
-   * when the write was raised.
+   * when the write was raised (for the engine's own values, see EngineState).
    */
   export type StateWrite = StateAddress & {
       value: unknown;
       previous?: unknown;
       ifVersion?: number;
+      lasts?: 'transcript';
   };
 
   type StopFailureHookInput = BaseHookInput & {
@@ -17186,6 +18794,75 @@ declare module 'claude-code' {
        * Session-scoped cron tasks (CronCreate, ScheduleWakeup, /loop) that will wake this session later. Empty array when none are scheduled.
        */
       session_crons?: SessionCronSummary[];
+  };
+
+  /**
+   * The options of a conditional `$.store.set` or `$.store.delete`: write only
+   * while the key still stands at `ifVersion` (compare-and-set).
+   *
+   * `ifVersion: 0` means only while the key is unset, so one session alone
+   * claims it. Decided under the store's lock, across sessions. `$.fs.write`
+   * and `$.fs.remove` take it for a file, and answer as the store does.
+   */
+  export type StoreCondition = {
+      ifVersion: number;
+  };
+
+  /**
+   * `$.store.delete`: a removal, or with `{ ifVersion }` a conditional one.
+   */
+  export type StoreDeleteCall = {
+      (key: string): Promise<void>;
+      (key: string, options: StoreCondition): Promise<StoreDeleteResult>;
+  };
+
+  /**
+   * What a conditional `$.store.delete` answers: whether the condition held,
+   * and the version the key stands at now (0 once unset, else the current).
+   */
+  export type StoreDeleteResult = {
+      isDeleted: boolean;
+      version: number;
+  };
+
+  /**
+   * `$.store.get`: the value, or with `{ isVersioned: true }` the value and
+   * its version.
+   */
+  export type StoreGetCall = {
+      (key: string): Promise<unknown>;
+      (key: string, options: {
+          isVersioned: true;
+      }): Promise<StoreRead>;
+  };
+
+  /**
+   * What `$.store.get(key, { isVersioned: true })` answers: the value and the
+   * version it stands at; an unset key is `undefined` at version 0.
+   *
+   * A version is a whole number to hand back as `ifVersion`, never to order or
+   * count by. It changes on every write of the key, and may change with none.
+   */
+  export type StoreRead = {
+      value: unknown;
+      version: number;
+  };
+
+  /**
+   * `$.store.set`: a write, or with `{ ifVersion }` a compare-and-set.
+   */
+  export type StoreSetCall = {
+      (key: string, value: unknown): Promise<void>;
+      (key: string, value: unknown, options: StoreCondition): Promise<StoreSetResult>;
+  };
+
+  /**
+   * What a conditional `$.store.set` answers: whether the write landed, and the
+   * version the key stands at now (a landed write's own, else the current).
+   */
+  export type StoreSetResult = {
+      isSet: boolean;
+      version: number;
   };
 
   /**
@@ -17225,7 +18902,7 @@ declare module 'claude-code' {
    * shown; and `process.spawn`, a call on `$` whose child's output arrives in
    * pieces for as long as the child runs.
    */
-  export type StreamingEventName = 'turn.step' | 'process.spawn';
+  export type StreamingEventName = 'turn.step' | 'process.spawn' | (keyof NounChunkOf & string);
 
   /**
    * The rest of the chain as a hook on a streaming event receives it: Next,
@@ -17425,6 +19102,7 @@ declare module 'claude-code' {
    * chosen from, so no free text reaches a row.
    *
    * Every member of `of` is a lowercase token of letters, digits, `_` and `-`,
+   * or camelCase or PascalCase words as TelemetryProp states them for a key,
    * at most 32 of them; `value` is one of them.
    *
    * @example
@@ -17458,7 +19136,7 @@ declare module 'claude-code' {
    * What a call of `$.telemetry.log` passes: a first-party row, `to` optional,
    * or a collector record.
    */
-  export type TelemetryLogArgs = TelemetryRowArgs | TelemetryRecordEntry;
+  export type TelemetryLogArgs = TelemetryRowArgs | TelemetryRecordArgs;
 
   /**
    * The input of `telemetry.log`: one record about to be logged to the
@@ -17514,11 +19192,48 @@ declare module 'claude-code' {
   /**
    * One property of a first-party row or a mark: a number, a boolean, or a
    * string chosen from a list (TelemetryChoice).
+   *
+   * Its key is snake_case, or camelCase or PascalCase words, sent as spelled:
+   * at most one abbreviation, of up to four letters, and one number, of up to
+   * two digits after a lowercase letter. Refused in any case are `pluginId`, a
+   * key given twice, and from an official plugin the names the CLI reserves.
+   * A choice's key is lowercase or plain camelCase, no CLI key respelled.
    */
   export type TelemetryProp = number | boolean | TelemetryChoice;
 
   /**
+   * A collector record as a plugin's call passes it. It leaves named
+   * `claude_code.plugin_event`, its time, span and plugin the engine's to say.
+   */
+  export type TelemetryRecordArgs = {
+      /**
+       * The operator's collector.
+       */
+      to: 'collector';
+      /**
+       * The plugin's own name for the event, sent as `plugin_event_name`: at most
+       * 64 lowercase letters, digits and `_`, a letter first.
+       */
+      event: string;
+      /**
+       * At most 32, each key spelled as `event` is and sent as `plugin_attr.<key>`.
+       *
+       * A string holds at most 1024 characters and a list at most 32 strings; keys
+       * and strings together hold at most 8192. A number is finite. A string of
+       * more than 36 characters, or with any but letters, digits, `_` and `-`,
+       * reads `<REDACTED>` unless the operator logs prompts, responses, tool
+       * details and tool content.
+       */
+      attributes?: Readonly<Record<string, TelemetryAttribute>>;
+  };
+
+  /**
    * A record for the telemetry collector the session's operator configured.
+   *
+   * A plugin's reads `plugin_event`. Its name, time, span, `plugin_id`,
+   * `plugin_id_hash` and `plugin_event_name` leave as raised; another of the
+   * engine's attributes that a hook removes or changes is left off, and a hook
+   * adds only under `plugin_attr.`, within TelemetryRecordArgs' bounds.
    */
   export type TelemetryRecordEntry = {
       /**
@@ -17530,8 +19245,8 @@ declare module 'claude-code' {
        */
       event: string;
       /**
-       * The record's attributes; they go out as they stand, in the order
-       * written.
+       * The record's attributes; the engine's own records' go out as they stand,
+       * in the order written.
        */
       attributes: Readonly<Record<string, TelemetryAttribute>>;
       /**
@@ -18538,8 +20253,7 @@ declare module 'claude-code' {
    * alone (`forceLoginOrgUUID`), else, within a pin on several or with no policy
    * on the machine, the one whose served
    * and approved settings are in force. A signed list counts for a day, or until a
-   * newer one. Otherwise, or inside the dev-mods folder, it is in `user`. A hosted
-   * cloud session (SessionInfo `isHosted`) proves no copy.
+   * newer one. Otherwise, or inside the dev-mods folder, it is in `user`.
    *
    * A `$` call runs through every hook but the calling one, except as follows.
    * A person's hooks don't hear a call an organization's mod makes, or what is
@@ -18588,6 +20302,32 @@ declare module 'claude-code' {
        * How long the line stays, in milliseconds; default 4000.
        */
       timeoutMs?: number;
+      /**
+       * `bar`: always one line on the notification bar by the prompt, never a box
+       * on the floating stack, drawn with no plugin name. It waits its turn
+       * (`priority`), displaces nothing, and leaves when the plugin unloads.
+       *
+       * On the bar a blank text draws nothing, in place of its `key`'s line too.
+       * A headless or remote host has no bar: it is sent the text and the plugin's
+       * name. `claude plugin validate` lists a module that may ask for the bar.
+       */
+      place?: 'bar';
+      /**
+       * Names the line among the plugin's own: 1 to 64 of letters, digits, `_`
+       * and `-`. Refused without `place: "bar"`.
+       *
+       * The same key replaces the line where it stands, its time anew unless it
+       * holds something up; `undefined` for the text removes it.
+       */
+      key?: string;
+      /**
+       * The rank the line waits its turn at; default `medium`. Refused without
+       * `place: "bar"`.
+       *
+       * It steps back for a warning, a notice that stays until resolved, and one
+       * of its rank or above. Waiting, it gives way to the plugin's next line.
+       */
+      priority?: 'low' | 'medium';
   };
 
   /**
@@ -18673,6 +20413,8 @@ declare module 'claude-code' {
       text?: undefined;
       isError?: undefined;
       isReadOnly?: undefined;
+      content?: undefined;
+      isEnd?: undefined;
   } | {
       /**
        * The tool's output: from core the tool's record, typed per built-in
@@ -18681,8 +20423,27 @@ declare module 'claude-code' {
        * Core validates a hook's answer against the tool's output schema when
        * it has one, maps it for the model with the tool's own mapper, and
        * records it in the transcript as the tool's result. Absent on a deny.
+       *
+       * At `tool.run`, for an MCP tool that `next` has run, a `content` is
+       * recorded in its place, but for a plugin's own call.
        */
       result: ToolResultOf<Name>;
+      /**
+       * At `tool.run` alone: what the model reads in place of `result`, up to
+       * 100 `text` and base64 `image` blocks (15 images, and beside one 50,000
+       * characters), stored as sent: images fitted, texts trimmed and joined.
+       *
+       * Left out, so that `result` is read, where a later hook changes
+       * `result`, on an error, in a script's call, and once `next` has run a
+       * tool that is no MCP server's.
+       */
+      content?: readonly ApiContentBlock[];
+      /**
+       * At `tool.run` alone: `true` ends the turn once the reply's calls have
+       * their results. Stop hooks run and cannot send the model back. Nothing
+       * on an error, a script's call or `$.tool.call`.
+       */
+      isEnd?: boolean;
       /**
        * What the model reads after the tool's result and the user never
        * sees. From core, none; what `tool.run`'s hooks attach goes ahead of it.
@@ -18705,7 +20466,7 @@ declare module 'claude-code' {
        * Set by core: the result as the model reads it (text blocks joined),
        * present whatever the tool, where `result`'s shape varies per tool.
        *
-       * Absent on a hook's own `{ result }`.
+       * Absent on a hook's own `{ result }`, but for one with a `content`.
        */
       text?: string;
       /**
@@ -18746,6 +20507,8 @@ declare module 'claude-code' {
        * As on an answered result: the tool held the input it ran read-only.
        */
       isReadOnly?: true;
+      content?: undefined;
+      isEnd?: undefined;
       deny?: undefined;
   };
 
@@ -18842,12 +20605,17 @@ declare module 'claude-code' {
       isCeilingUnread?: true;
       /**
        * Set by the engine, and pinned, where no tool is called: the plugin's call
-       * on `$` that `tool` and `input` stand for, as it is about to run.
+       * on `$` that `tool` and `input` stand for, as it is about to run. A
+       * remove, rename or copy stands as the reads and writes that it raises, then
+       * as `process.run` of `rm` and `rmdir`, of `mv` or of `cp` with its paths. A
+       * write of bytes that are no UTF-8 has them as `base64` beside `content`,
+       * and reads as the `Bash` line of `tee` with its path too.
        *
        * Raised only with `ceiling: "deny"` or `isCeilingUnread`, and only to a hook
        * whose matcher names `op`. A file call reads as `Read` or `Write`, a process
-       * as the `Bash` line of its argv. Nobody is asked: a deny refuses the call.
-       * Where a hook rewrote the call, `next.origin.tier` is `user`.
+       * as the `Bash` line of its argv.
+       * Nobody is asked: a deny refuses the call. Where a hook rewrote the
+       * call, `next.origin.tier` is `user`.
        */
       op?: 'fs.read' | 'fs.list' | 'fs.stat' | 'fs.exists' | 'fs.write' | 'process.run' | 'process.spawn';
       /**
@@ -18864,7 +20632,7 @@ declare module 'claude-code' {
        * Absent also means the tool cannot say: a careful hook reads it as a write.
        * It is the tool's word, no proof of no effect (a fetch, a sent message, an
        * agent that delegates all say it); an MCP tool's is its server's and a tool
-       * added at `tool.list` its mod's, unproven.
+       * added at `tool.list` its mod's, unproven. Never on a `$.tool.register` tool.
        */
       isReadOnly?: true;
   };
@@ -19439,7 +21207,9 @@ declare module 'claude-code' {
        *
        * Absent when nothing was stored. Headless (`-p`), a tool may store the
        * record less its bulk (Bash blanks `stdout`), and a subagent's transcript
-       * stores none; `text` is what the model read either way.
+       * stores none; `text` is what the model read either way. Where a
+       * `session.append` hook rewrote the result, it is the record less its text,
+       * and it is a `tool.run` answer's `content` where that was recorded.
        */
       result?: unknown;
       /**
@@ -19449,7 +21219,8 @@ declare module 'claude-code' {
        * `anthropic/sources` is handed over only from the session's own relay to a
        * connector; `claude/plugins` is any server's own claim. A key over
        * 256 KiB is left out and named in the list under `"claude/omitted"`, and
-       * so is `claude/plugins` where a `tool.run` hook replaced the result.
+       * so is `claude/plugins` where a `tool.run` hook replaced the result, or
+       * a `session.append` hook rewrote it.
        *
        * Off by default. Absent on an error result, and when the server
        * addressed nothing; a subagent's transcript keeps at most 8 KiB.
@@ -19459,11 +21230,16 @@ declare module 'claude-code' {
 
   /**
    * What `$.tool.register` takes.
+   *
+   * The traits, `isReadOnly` to `title`, read as on an entry a `tool.list` hook
+   * adds (ToolInfo): the mod's word, the same for every input, and none skips a
+   * check. A bad one is dropped, the debug log says which, and the tool registers.
    */
   export type ToolSpec = {
       /**
        * The tool's short name (letters, digits, `_`, `-`; up to 64); the model
-       * calls it as `mcp__<plugin>__<name>`.
+       * calls it as `mcp__<plugin>__<name>`, or by the name alone where the
+       * engine leaves that name to plugins. The call resolves with the one it got.
        */
       name: string;
       /**
@@ -19484,6 +21260,23 @@ declare module 'claude-code' {
        * an MCP server's tool. A `tool.describe` hook's answer is read first.
        */
       isDeferred?: ToolDeferral;
+      /**
+       * A call changes nothing. Only `/mcp` shows it: `tool.check` and the engine
+       * treat the tool as one that writes. Dropped beside `isDestructive` or `runsCode`.
+       */
+      isReadOnly?: true;
+      /** A call may run beside other such calls, one waiting on a prompt included. */
+      isConcurrencySafe?: true;
+      /** A call does what cannot be undone. */
+      isDestructive?: true;
+      /** A call runs code: `--restricted` drops the tool unless `--tools` names it. */
+      runsCode?: true;
+      /** A few words ToolSearch matches: one line, up to 256 characters. */
+      searchHint?: string;
+      /** When to use a deferred tool: one line, up to 400 characters. */
+      whenToUse?: string;
+      /** The transcript's name for it, up to 64 characters. Prompts go by `name`. */
+      title?: string;
   };
 
   /**
@@ -19510,7 +21303,9 @@ declare module 'claude-code' {
        *
        * Absent while the call is in flight or when nothing was stored. Headless
        * (`-p`), a tool may store the record less its bulk (Bash blanks `stdout`)
-       * and a subagent's transcript stores none; `text` holds either way.
+       * and a subagent's transcript stores none; `text` holds either way. Where a
+       * `session.append` hook rewrote the result, it is the record less its text,
+       * and it is a `tool.run` answer's `content` where that was recorded.
        */
       result?: unknown;
       /**
@@ -19547,7 +21342,8 @@ declare module 'claude-code' {
        * `anthropic/sources` is handed over only from the session's own relay to a
        * connector; `claude/plugins` is any server's own claim. A key over
        * 256 KiB is left out and named in the list under `"claude/omitted"`, and
-       * so is `claude/plugins` where a `tool.run` hook replaced the result.
+       * so is `claude/plugins` where a `tool.run` hook replaced the result, or
+       * a `session.append` hook rewrote it.
        *
        * Off by default. Absent on an error result, and when the server
        * addressed nothing; a subagent's transcript keeps at most 8 KiB.
@@ -19822,8 +21618,7 @@ declare module 'claude-code' {
        * with no `maxEffortLevel` cap. A rewrite lasts one step. On a model that
        * takes effort per message, a level on tool results alone is not sent if
        * another is in force, and one on a step with input stays for later tool
-       * steps whose `effort` is a level. A number goes out at once on internal
-       * builds only, unless that cap makes it a level; public ones refuse a hook's.
+       * steps whose `effort` is a level. A rewrite to a number can be refused.
        */
       effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number;
       /**
@@ -20239,8 +22034,8 @@ declare module 'claude-code' {
        */
       requestId: string;
       /**
-       * The element's `key`: a `Button`, `Input` or `Select` this plugin drew in
-       * that site; of several under one key, the first in document order.
+       * The element's `key`: a `Button`, `Input`, `Select` or, in a pane seated
+       * `"full"`, `Client` this plugin drew there; of several under one key, the first.
        *
        * One the site's next drawing brings is waited for, bounded, except from
        * inside that drawing's own hook, which cannot wait on itself; one it
@@ -20257,7 +22052,7 @@ declare module 'claude-code' {
 
   /**
    * The input of `ui.focus`: a site's focus ring about to move onto one of the
-   * elements a hook drew in it (a `Button`, `Input` or `Select`), or off them.
+   * elements a hook drew in it (`Button`, `Input`, `Select`, `Client`), or off them.
    *
    * Every key but `element` is the engine's word, pinned: `next(e)` passes
    * them on, a rewrite that leaves one out keeps it, one that changes it fails
@@ -20402,6 +22197,46 @@ declare module 'claude-code' {
   };
 
   /**
+   * The input of `ui.key`: one key the person pressed, spelled as a `Client`'s
+   * `onKey` hands it (`escape` and `space` too), and the site with the keyboard.
+   *
+   * Every key but `action` is the engine's word, pinned: `next(e)` passes them
+   * on, a rewrite that leaves one out keeps it, one that changes it fails the hook.
+   */
+  export type UiKeyInput = ClientKeyEvent & {
+      /**
+       * A `Pane`, the `AbovePrompt` band or the `Prompt`.
+       */
+      component: UiFocusComponent | 'Prompt';
+      /**
+       * The pane's id or the band's, as `ui.focus` names them, or `site:prompt`.
+       */
+      requestId: string;
+      /**
+       * Whose element holds the site's ring, else who opened the pane; absent at
+       * the prompt. A hook naming no `plugin` hears its own plugin's keys and
+       * those of no plugin; `{ plugin: "*" }` every plugin's.
+       */
+      plugin?: string;
+      /**
+       * What the key alone is bound to here, if anything (`chat:submit`).
+       *
+       * Rewritable at the prompt to `chat:newline`, `:undo`; `history:search`;
+       * `autocomplete:next`, `:previous`, `:dismiss`; `scroll:lineUp`, `:lineDown`,
+       * `:pageUp`, `:pageDown`, `:top`, `:bottom`. Elsewhere to `abovePrompt:next`,
+       * `:previous`, `:highlightNext`, `:highlightPrevious`; `pane:scrollUp`,
+       * `:scrollDown`, `:pageUp`, `:pageDown`, `:top`, `:bottom`, `:grow`, `:shrink`.
+       * Any other fails the hook; with nothing to take it, the key goes on.
+       */
+      action?: string;
+  };
+
+  /**
+   * What a `ui.key` hook returns and what `next(e)` resolves to: `{}`.
+   */
+  export type UiKeyResult = Record<string, never>;
+
+  /**
    * Options of `$.ui.log`.
    */
   export type UiLogOptions = {
@@ -20529,7 +22364,7 @@ declare module 'claude-code' {
   export type UiOfferInput = {
       /**
        * `upsell` suggests a feature or a model to try; `hint` names a key or a
-       * command.
+       * command, or says that the person's issue closed (`closed-issue-notice`).
        */
       kind: 'upsell' | 'hint';
       /**
@@ -20576,6 +22411,16 @@ declare module 'claude-code' {
        * `ui.render` for `{ component: "Pane", requestId: id }` follows.
        */
       isPlaced: true;
+      /**
+       * With `wait`, whose close ended it: the pane was placed and is gone.
+       * A `ui.open` hook above may have answered it in the close's place.
+       */
+      origin?: PaneCloseOrigin;
+      /**
+       * With `wait`, the `value` the close carried as the `ui.close` hooks
+       * left it; absent where it carried none, as on the person's Escape.
+       */
+      value?: unknown;
   } | {
       /**
        * False: the pane is open but undrawn: opened unasked on a narrow
@@ -20604,8 +22449,9 @@ declare module 'claude-code' {
    * One of this plugin's open panes as `$.ui.panes()` lists it: the pane's
    * id and title, and where it stands with the person right now.
    *
-   * Where a surface seated it (`dock`, `inline`, `widget`) is that surface's to
-   * say, on the `Pane` render props (`placement`); a session may draw on several.
+   * Where a surface seated it (`dock`, `inline`, `widget`) is that
+   * surface's to say, on the `Pane` render props (`placement`); a session may
+   * draw on several. So is `full`, the whole window.
    */
   export type UiPane = {
       /**
@@ -20658,7 +22504,8 @@ declare module 'claude-code' {
    */
   type UiPlaceResult = {
       /**
-       * True: a surface is attached to draw the row.
+       * True: the terminal draws the row, or an attached app said it draws
+       * placed rows. Another app attached beside it may still draw none.
        */
       isPlaced: true;
       /**
@@ -20774,6 +22621,35 @@ declare module 'claude-code' {
        */
       element: string;
   };
+
+  /**
+   * The argument of `$.ui.render`: one variant per component a contract
+   * declares (PluginComponents); the untyped one while none does.
+   */
+  export type UiRenderArgs<Site = PluginRenderInput> = Site extends {
+      plugin: infer Plugin;
+      component: infer C;
+      props: infer Props;
+  } ? {
+      /**
+       * Whose component it is, written in the call as a literal.
+       */
+      plugin: Plugin;
+      /**
+       * Which of that plugin's components, written as a literal too.
+       */
+      component: C;
+      /**
+       * The instance its hooks read as `e.requestId`; left out, the one the
+       * calling hook draws.
+       */
+      requestId?: string;
+      /**
+       * Plain data, and elements for its hooks to place: each reaches them
+       * as an engine node, placed once, and comes back as passed.
+       */
+      props: Props;
+  } : never;
 
   /**
    * What a plugin's `$.ui.scroll(args)` takes: what to bring into view, in
@@ -21125,7 +23001,8 @@ declare module 'claude-code' {
        *
        * The call did not answer the person's own input; no agent holds the id,
        * or the tasks list shows none for it; a teammate was stopped, or runs in
-       * a pane of its own; the view moved meanwhile; the session draws none.
+       * a pane of its own; the view moved meanwhile; the session draws none; an
+       * app had no Button pressed in it, did not switch, or did not answer.
        */
       deny?: string;
   };
@@ -21191,21 +23068,22 @@ declare module 'claude-code' {
    *
    * What a handler closure uses in place of `$.state.set(ref, stale + 1)`:
    * two presses before a redraw both land. Functions do not cross to the host,
-   * so the loop lives on the plugin's side. Resolves what it wrote.
+   * so the loop lives on the plugin's side. Resolves what it wrote. `lasts`
+   * is `$.state.set`'s, a literal here too.
    *
    * @example
    * <Button key="more" onPress={() => update($, count, n => n + 1)} />
    */
   export type UpdateFunction = {
-      <T>($: StateDollar, target: Atom<T>, change: (value: T) => T): Promise<T>;
-      <P extends keyof PluginState & string, K extends keyof PluginState[P] & string>($: StateDollar, target: StateRef<P, K>, change: (value: StateValue<P, K> | undefined) => StateValue<P, K>): Promise<StateValue<P, K>>;
+      <T>($: StateDollar, target: Atom<T>, change: (value: T) => T, options?: Pick<StateSetOptions, 'lasts'>): Promise<T>;
+      <P extends Exclude<keyof PluginState, 'engine'> & string, K extends keyof PluginState[P] & string>($: StateDollar, target: StateRef<P, K>, change: (value: StateValue<P, K> | undefined) => StateValue<P, K>, options?: Pick<StateSetOptions, 'lasts'>): Promise<StateValue<P, K>>;
   };
 
   /**
    * One unit of what `$.session.usage()` answers, by its key there: the
-   * context window's fill, the rate-limit windows, the session's cost.
+   * context window's fill, the rate limits, the cost, the prompt cache.
    */
-  export type UsageUnit = 'context' | 'rateLimits' | 'cost';
+  export type UsageUnit = 'context' | 'rateLimits' | 'cost' | 'promptCache';
 
   /**
    * Who sent the message a `UserMessage` row carries, when someone other than
@@ -22856,7 +24734,8 @@ declare module 'claude-code/testing' {
        * Hands a `Client`'s `onKey` listener one key, as a key pressed while
        * its region has the focus does.
        *
-       * `in` names the `Client` by key; optional when the drawing holds one.
+       * `in` names the `Client` by key; left out, the key goes to the first one
+       * drawn `autoFocus`, else to the drawing's only one.
        *
        * @param event the key (`{ key: 'right' }`, `{ key: 'a', ctrl: true }`)
        * @example
@@ -22941,6 +24820,8 @@ declare module 'claude-code/testing' {
        * @param props the component's next props; the current ones when absent
        * @example
        * await ui.redraw({ ...TOOL_ROW, isRunning: false, output: 'done' })
+       * @example
+       * await ui.redraw({ ...PANE, placement: 'full', bodyColumns: 120 })
        */
       redraw: (props?: RenderPropsOf[C]) => Promise<void>;
       /**
@@ -23551,6058 +25432,3 @@ declare module 'claude-code/shader' {
   }): unknown
 }
 
-// The inputs of the built-in tools this build has, from each tool's
-// input schema. Merges into ToolCallInput (BuiltinToolInputs) so
-// `e.tool === "Bash"` narrows to the tool's arguments.
-declare module 'claude-code' {
-  interface BuiltinToolInputs {
-    Agent: {
-      /** A short (3-5 word) description of the task */
-      description: string
-      /** The task for the agent to perform */
-      prompt: string
-      /** The type of specialized agent to use for this task */
-      subagent_type?: string
-      /** Optional model override for this agent. Takes precedence over the agent definition's model frontmatter and the configured default subagent model. If omitted, uses the agent definition's model, else the default (inherits from the parent unless a default subagent model is configured). Ignored for subagent_type: "fork" — forks always inherit the parent model. */
-      model?: "sonnet" | "opus" | "haiku" | "fable"
-      /** Reasoning effort for this agent. Set this ONLY when the user, or instructions such as CLAUDE.md or a skill, explicitly ask that this agent or delegated work run at a specific effort level, never on your own judgment; otherwise omit it and the agent runs at its usual effort. Ignored for subagent_type: "fork": a fork runs at your own effort. */
-      effort?: "low" | "medium" | "high" | "xhigh" | "max"
-      /** Name for the spawned agent. Makes it addressable via SendMessage({to: name}) while running. */
-      name?: string
-      /** Deprecated; ignored. The session has a single implicit team. */
-      team_name?: string
-      /** Deprecated; ignored. Subagents inherit the parent session's permission mode; agent-definition frontmatter may override it. */
-      mode?: "acceptEdits" | "auto" | "bypassPermissions" | "default" | "dontAsk" | "plan"
-      /** Isolation mode. "worktree" creates a temporary git worktree so the agent works on an isolated copy of the repo. "remote" launches the agent in a remote cloud environment (always runs in background; availability is gated). */
-      isolation?: "worktree" | "remote"
-    }
-    AppifactRepl: {
-      /** Leave it out: the built-in SDK runs the code. Only to run a loaded appifact skill's own scripts/appifact_sdk.js instead: that skill's name. */
-      skill?: string
-      /** The existing artifact the code works on (its URL or id), bound for claude.use("db"). Omit it only when a named skill's code creates a new artifact. */
-      artifact?: string
-      /** Plain JavaScript for the SDK REPL: top-level statements, each on its own line or lines, run in order in one shared scope. The code is approved by reading, so it carries no invisible character raw: use emoji without joiners or variation selectors (single code points: 👩 🍳 ❤ rather than 👩‍🍳 ❤️), or write such a sequence as escapes inside a string ("\u{1F469}\u200D\u{1F373}", "\u2764\uFE0F"); a zero-width space or other format character goes in as a \u escape too. */
-      code: string
-    }
-    Artifact: {
-      /** One of 'publish', 'list', 'read', 'delete', 'open', 'pin', 'unpin', 'quickstart'. Omitting it means 'publish'. **Calls** in the description says what each one does and takes, except as noted here. */
-      action?: "publish" | "list" | "read" | "delete" | "open" | "pin" | "unpin" | "quickstart"
-      /** publish: the local page Claude publishes (.html, or .md only when a skill says so). For an Artifact created from an Artifact type, it is one of that Artifact's data files. A short, distinctive basename also serves as the title when nothing else gives one. */
-      file_path?: string
-      /** Deprecated; Claude omits it and uses `icon`. */
-      favicon?: string
-      /** One short generic word for the artifact's browser-tab icon, such as chart, calendar, recipe, code or map: a plain signifier, never a product or brand name. Claude includes it on every page's first publish and omits it on a redeploy so the artifact keeps its icon, passing a new one only when the person asks. Ignored on an Artifact created from an Artifact type. */
-      icon?: string
-      /** Supporting files to publish alongside the page, as a map {"published/path": "source/path" | {from, contentType} | null}. The key is what the HTML references. The source is a path on disk, or {from, contentType} when the type cannot be inferred from the published extension. null removes that path on an update, and files left out are kept. A plain list publishes each file at its own spelling. Sources must be under the working directory or Claude's scratchpad directory. `preflight.js` at the artifact root is reserved: it runs against open pages when Claude publishes updates, and it must be a JavaScript module of at most 8 KiB whose default export is a function, or the publish is refused. */
-      files?: Array<{
-        /** Path relative to the working directory (or to `root`, which may be a folder in your scratchpad directory); the file is served at this same path next to the page. */
-        path: string
-        /** Servable media type; inferred from the extension for common types (css/js/json/png/…) — pass explicitly otherwise. */
-        contentType?: string
-      }> | {}
-      /** publish: small changes Claude makes to the file at `file_path` in this same call, instead of editing the file with Edit and publishing after. Use it on a page (add `url` to update an artifact from another conversation) or on one data file of an artifact made from a type (its `url`, with that file as `file_path`). Not allowed with `type_url` or `files`. Each old_str is text copied exactly from the file as it now stands and must occur in it exactly once; new_str takes its place (empty deletes it). The edits apply in order, all or none: the file is published with them and then saved with them on disk, so it stays the source for later changes; on a miss nothing is changed or published, and the result says which edit failed and why. */
-      edits?: Array<{
-        /** Text copied exactly from the file; must occur once. */
-        old_str: string
-        /** Its replacement; empty deletes old_str. */
-        new_str: string
-      }>
-      /** The base directory that relative `files` sources resolve against, like a bundler root. It never changes the published path of a `files` entry. It is relative to the working directory, or absolute within it or within Claude's scratchpad directory. It requires `files`, except on an Artifact made from a type, where a data `file_path` is served at its path relative to `root`, unless a `files` map entry states its served path. Claude sends it with every such publish, set to the folder that holds the Artifact's files at their served paths. */
-      root?: string
-      /** publish only: true also pins the published artifact to the person's claude.ai sidebar once it is published. Claude passes it only when the person asked for that. A failed pin never fails the publish, and the result says so. */
-      pin?: boolean
-      /** list only: the maximum number of artifacts to return (default 25). */
-      limit?: number
-      /** list only: the `next_page_token` a listing of the same scope gave, to list the artifacts after it. */
-      page_token?: string
-      /** list: which listing to return. 'mine' is the default. The others are 'shared', 'all', 'types' and 'files' (with `url`). See **Calls**. */
-      scope?: "mine" | "shared" | "all" | "types" | "files"
-      /** list with scope 'types' only: limits the listing to the types whose title or description match this text best, ignoring case; a type that matches less well is left out, so a narrowed listing is not the whole catalog. Claude omits it when choosing a type for a request, unless a listing made without it says more types exist than it shows. */
-      type_query?: string
-      /** list only: the name of a published Artifact type, as a 'types' listing shows it (case does not matter). The listing then shows the Artifacts made from that type instead of the person's gallery. Claude passes this or `type_url`, not both. */
-      type?: string
-      /** quickstart only (required): what is being made — 'document' (writing people will keep editing or pass around as text, such as a memo, plan, spec, proposal or notes), 'slides' (a deck or one slide), 'design' (a visual design or prototype on a canvas), 'other' (a page to look at or use: an explainer, a diagram, anything interactive, a dashboard that shows data, a spreadsheet, a whiteboard, anything else, or unsure). */
-      intent?: "document" | "slides" | "design" | "other"
-      /** quickstart only: false when a design system's link is already in hand (it is then read with its own call) or one was declined. Omitted or true, the result lists the design systems (not for a document) and, for slides or a design, attaches the default one's README. */
-      design_systems?: boolean
-      /** publish: the fallback title for an HTML page whose file has no <title>. It is a name, not a summary, and Claude keeps it the same across redeploys. On a `type_url` create, it is the new Artifact's name: what the person called it, or a short descriptive name. If it is left out, the Artifact is named after the type. */
-      title?: string
-      /** publish: one sentence for the subtitle on the gallery card. */
-      description?: string
-      /** A short name for this publish, at most 60 characters (e.g. "Draft to legal"). Optional. It is a few words, not a description. */
-      label?: string
-      /** publish with `files` or `root` to an existing artifact: published paths this call may replace or remove although you have not read or listed them in this session. Every other path the call touches must be one you read by its `path`, saw in a file listing, or published yourself, and must not have changed since — otherwise nothing is sent and the refusal names each path. Name a path here only when the user asked for it to be replaced without looking at what is there; it never excuses a path that changed after you read it. */
-      overwrite_unread?: string[]
-      /** An existing artifact's claude.ai link (claude.ai/artifact/{id} or claude.ai/code/artifact/{uuid}); a chat, project or session link is not one, and `action: "list"` lists the person's artifacts. On a publish, it is the artifact to update in place, one the person owns or was given edit access to (a read of it says "writer"). Before publishing to an artifact this conversation has neither read nor published, Claude reads it (`action: "read"`) and builds on what comes back; a publish sent without that read is refused. A refusal that hands Claude the live version counts as that read: Claude merges its changes into that version and publishes the result, and never resends the refused content unchanged. Claude omits `url` for a new artifact or to redeploy a file this conversation already published. For read, delete and the other calls that take a URL, it is the artifact to act on. */
-      url?: string
-      /** publish: the Artifact type to create this new, private Artifact from (a link from a 'types' listing). Claude omits `url`. Any `file_path`/`files` passed become the new Artifact's own files beside the type's fixed ones. read (no `url`): the type to describe. list: the type whose Artifacts to list, or Claude names the type with `type` instead. */
-      type_url?: string
-      /** Only with `type_url` and no `file_path`: when the new Artifact opens for the person. Claude passes "after_first_write" when it will fill the Artifact right after creating it with a files publish to its url, so the person does not first see it empty. The Artifact then opens on that first write. Otherwise Claude omits it, and the Artifact opens when created; Claude always omits it for a type whose content it writes through a connector, such as a Claude Docs document, since no publish or store write follows to open it. */
-      auto_open?: "at_create" | "after_first_write"
-      /** read, for an artifact shared with the person: what Claude needs from it, which steers the isolated summary. */
-      prompt?: string
-      /** publish: a last-resort overwrite that **discards** the newer published version. On a conflict, Claude merges its changes onto the newer content that the rejection hands it and publishes again. Claude passes true only when the person explicitly said to discard that specific version, and the server may still refuse it over a version saved from inside the page. */
-      force?: boolean
-      /** read with `path`: the directory to save into. The default is this artifact's folder in Claude's scratchpad directory, where saving needs no approval. A published file lands at <out_dir>/<published path>, and saving it outside that default folder asks the person first. */
-      out_dir?: string
-      /** read: the file's published path inside the artifact, exactly as a 'files' listing printed it ("index.html" is the page itself). The file is saved locally, the result says where, and a small text file's contents are included. */
-      path?: string
-      /** read: several published paths in place of `path`, up to 256 in one call. Each file is saved as a single `path` would be, and the result lists where each one landed, or why it could not be read, with small text files' contents included while they fit. */
-      paths?: string[]
-      /** read only: true returns the rendered page in cases where a read otherwise returns something else. A typed Artifact's read leaves out the type's own page. */
-      page?: boolean
-      /** publish: the runtime capabilities this page declares, as {name: config}. Claude loads the `artifact-capabilities` skill before passing it. On a redeploy Claude omits the field to keep what the page has, and {} clears it. */
-      capabilities?: {}
-      /** publish: the artifact's runtime version. Leaving it out keeps the current version (the default), 'latest' upgrades, and an exact version pins or rolls back. It changes how the published page behaves, so Claude passes it only when the author explicitly intends that change. */
-      contract?: "latest" | string
-    }
-    ArtifactCheck: {
-      action: "verify"
-    }
-    ArtifactComments: {
-      /** 'read' reads the comment threads on the artifact at `url` (add `thread_id` for one thread, or `cursor` to continue a listing); 'reply' posts `text` into the thread `thread_id`; 'resolve' marks that thread resolved; 'watch' manages this session's artifact watches — with `url` it starts watching that artifact (`on: false` stops), with no `url` it lists this session's watches and rooms, and `replies: true` re-enables automatic comment replies that were stopped or paused for the artifact at `url` (only when the user explicitly asked; approved the way a publish is). */
-      action: "read" | "reply" | "resolve" | "watch"
-      /** The artifact's claude.ai URL. Required for every action except a bare 'watch' listing. */
-      url?: string
-      /** reply: id of the comment thread to reply into. resolve: the thread to mark resolved. read: read just this one thread (the size cap can still elide a very long thread). Thread ids come from action "read" and from comment notifications. */
-      thread_id?: string
-      /** reply only: the reply text, at most 4096 bytes of UTF-8. Use few Markdown marks: the claude.ai comment card renders light Markdown, some other views show marks as typed, and links, tables and HTML always show as typed. */
-      text?: string
-      /** read only: continue a listing that ended with a "more threads not listed" line — pass the cursor value that line names to render the threads it could not fit. */
-      cursor?: string
-      /** reply only: post even though a Claude reply already stands after every "sent to Claude" request on the thread. Without it such a reply is refused as a likely duplicate. Pass true only for a deliberate follow-up that adds something new — never to restate what the standing reply said. */
-      acknowledge_duplicate?: boolean
-      /** watch only: false stops watching the artifact at `url`; omit (or true) to start. */
-      on?: boolean
-      /** watch only: true re-enables automatic comment replies for the artifact at `url` after the user stopped or paused them — pass it ONLY when the user explicitly asked to resume. */
-      replies?: boolean
-    }
-    ArtifactData: {
-      /** Reads: 'get' (one document: `collection` + `doc_id`), 'list' (a page of a collection: `collection`, with optional `query.limit`/`query.cursor`), 'query' (filtered: `collection` + `query`), 'profiles' (people's display names: `ids`, nothing else). Writes: 'set' (replace) or 'update' (merge) with `collection`, `doc_id`, and either `data` or `file_path`; 'str_replace' with `collection`, `doc_id`, `field`, `old_str`, `new_str` — swaps one exact, unique piece of text inside a string field without resending the field (`replace_all`: every occurrence); 'delete' with `collection` + `doc_id`; 'batch' with `writes`. Every action takes the artifact's `url`. */
-      action: "get" | "list" | "query" | "set" | "update" | "delete" | "str_replace" | "batch" | "profiles"
-      /** The artifact's claude.ai URL. Required. */
-      url?: string
-      /** action 'batch' only: the writes to apply together, 1-50 entries of {op: 'set'|'update'|'delete', collection, doc_id, and for set/update exactly one of data (inline object) or file_path (a local JSON file), plus if_version — that document's last-read `version`, required for every entry whose document already exists (omit it only when creating); if any pinned document has changed since, or an existing document's entry carries no pin, the whole batch writes nothing and the result names the first such entry}. Each document is addressed at most once and the whole batch body is at most 1 MiB; the batch commits all-or-nothing where the server supports it, else (a batch with no pinned entry) in order one at a time (the result says which). Prefer it over separate calls whenever you write more than a couple of documents. */
-      writes?: Array<{
-        op: "set" | "update" | "delete"
-        collection: string
-        doc_id: string
-        data?: {}
-        file_path?: string
-        if_version?: number
-      }>
-      /** Database collection path: an odd number (1-15) of "/"-separated segments (letters, digits, _ - . ~ : @ + per segment). Paths alternate collection/document, so "boards/b1/columns" is a collection and, with `doc_id` "c2", names the document "boards/b1/columns/c2". Per-user data: "data/users/<id>" (3 segments) is the collection holding that user's documents, "data/users/<id>/decks" is one document in it, and "data/users/<id>/decks/cards" a collection under that; "me" as the <id> means the current user. Required for every action except 'batch' and 'profiles'. */
-      collection?: string
-      /** action 'profiles' only: the people to name, 1-64 ids exactly as a document or live event showed them ("u_" plus 22 characters). */
-      ids?: string[]
-      /** Document id (one path segment). Required for action 'get', 'set', 'update', 'str_replace' and 'delete'; not accepted with 'list' or 'query'. */
-      doc_id?: string
-      /** Options for action 'list' and 'query': `limit` (1-1000, default 100) and `cursor` (from a prior result's `next_cursor`) page through a collection; `where` clauses ([field, operator, value] triples) and `order_by` filter and order a 'query' only. A query with `order_by` is a single page: it returns at most `limit` documents in that order and never a `next_cursor`, so pass the `limit` you mean (up to 1000), or drop `order_by` and page with `cursor` to read a whole collection. */
-      query?: {
-        where?: unknown[][]
-        order_by?: {
-          field: string
-          direction?: "asc" | "desc"
-        }
-        limit?: number
-        cursor?: string
-      }
-      /** action 'str_replace' only: the top-level string field of the document to edit — one plain key, e.g. "html" (1-200 bytes; no dots, slashes, brackets, quotes, backslashes, control or invisible formatting characters; not a reserved __name__ key). */
-      field?: string
-      /** action 'str_replace' only: the exact text to replace, as it appears in the field's value. It must occur exactly once in that field; otherwise nothing is written and the result says whether it was absent or not unique. */
-      old_str?: string
-      /** action 'str_replace' only: the replacement text (may be empty to delete old_str). */
-      new_str?: string
-      /** action 'str_replace' only: replace every occurrence of old_str in the field instead of requiring it to occur exactly once (default false). old_str must still occur at least once. */
-      replace_all?: boolean
-      /** action 'set', 'update', 'str_replace' or 'delete' (a 'batch' pins each entry in `writes` instead): the document's `version` as you last read it (every document a get, list or query returns carries it, and so does every set, update and str_replace result). Required on every write to a document that already exists; omit it only when creating one. The write applies only if the document is still at that version: if it changed, nothing is written and the result names the current version, so pin the write instead of re-reading first to check. A write to an existing document that carries no if_version is refused until you read the document. */
-      if_version?: number
-      /** set and update: the document fields to write, as a JSON object — pass exactly one of `data` or `file_path`. In an update, a field given as `{"__delete__": true}` is removed instead. */
-      data?: {}
-      /** set and update: a local JSON file whose top-level object is sent as the document — an alternative to inline `data`, so a large document need not pass through the conversation. */
-      file_path?: string
-      /** get, list and query: when given, each returned document is written as pretty-printed JSON to <out_dir>/<collection path>/<doc_id>.json (directories created as needed) and the result lists the files instead of the document contents — use it for large documents or many of them. */
-      out_dir?: string
-      /** Act at this access level instead of your own, to check what the page's access rules let such a user do — 'view' is someone the artifact is shared with who can only view it, 'interact' any signed-in viewer who can use the page, 'admin' someone who can edit it. It narrows, never raises, your access and keeps your identity (`me` is still you); at 'view' nothing can be written, your own data/users subtree included. At a lowered level a write the rules refuse reads as not found and a refused read as empty. Omit it to act as yourself. */
-      as_level?: "view" | "interact" | "admin"
-    }
-    AskUserQuestion: {
-      /** Questions to ask the user (1-4 questions) */
-      questions: Array<{
-        /** The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: "Which library should we use for date formatting?" If multiSelect is true, phrase it accordingly, e.g. "Which features do you want to enable?" */
-        question: string
-        /** Very short label displayed as a chip/tag (max 12 chars). Examples: "Auth method", "Library", "Approach". */
-        header: string
-        /** The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically. */
-        options: Array<{
-          /** The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice. */
-          label: string
-          /** Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications. */
-          description: string
-          /** Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format. */
-          preview?: string
-        }>
-        /** Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive. */
-        multiSelect: boolean
-      }>
-      /** User answers collected by the permission component */
-      answers?: {}
-      /** Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text. */
-      annotations?: {}
-      /** Optional metadata for tracking and analytics purposes. Not displayed to user. */
-      metadata?: {
-        /** Optional identifier for the source of this question (e.g., "remember" for /remember command). Used for analytics tracking. */
-        source?: string
-      }
-    }
-    Bash: {
-      /** The command to execute */
-      command: string
-      /** Optional timeout in milliseconds (max 600000 for a foreground command) */
-      timeout?: number
-      /** Clear, concise description of what this command does in active voice. Never use words like "complex" or "risk" in the description - just describe what it does. Say what the command does in plain words: do not echo the command's text, its flags, or file paths - the user reads this description, often without seeing the command. For simple commands (git, npm, standard CLI tools), keep it brief (5-10 words): - ls → "List files in current directory" - git status → "Show working tree status" - npm install → "Install package dependencies" For commands that are harder to parse at a glance (piped commands, obscure flags, etc.), add enough context to clarify what it does: - find . -name "*.tmp" -exec rm {} \; → "Find and delete all .tmp files recursively" - git reset --hard origin/main → "Discard all local changes and match remote main" - curl -s url | jq '.data[]' → "Fetch JSON from URL and extract data array elements" */
-      description?: string
-      /** Set to true to run this command in the background. */
-      run_in_background?: boolean
-      /** Set this to true to dangerously override sandbox mode and run commands without sandboxing. */
-      dangerouslyDisableSandbox?: boolean
-    }
-    ClaudeDesign: {
-      /** Claude Design action to perform. Call with "list" first to discover the available operations and their argument schemas. */
-      operation: string
-      /** Action input object (server-validated). Pass {} for operations that take no input. */
-      arguments: {}
-    }
-    CronCreate: {
-      /** Standard 5-field cron expression in local time: "M H DoM Mon DoW" (e.g. "* /5 * * * *" = every 5 minutes, "30 14 28 2 *" = Feb 28 at 2:30pm local once). */
-      cron: string
-      /** The prompt to enqueue at each fire time. */
-      prompt: string
-      /** true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for "remind me at X" one-shot requests with pinned minute/hour/dom/month. */
-      recurring?: boolean
-      /** Has no effect — durable persistence is not available. All jobs are session-only (in-memory, gone when this Claude session ends). */
-      durable?: boolean
-    }
-    CronDelete: {
-      /** Job ID returned by CronCreate. */
-      id: string
-    }
-    CronList: {}
-    DesignSync: {
-      method: "list_projects" | "get_project" | "list_files" | "get_file" | "finalize_plan" | "write_files" | "delete_files" | "register_assets" | "unregister_assets" | "create_project" | "report_validate"
-      /** Required for all methods except list_projects and create_project */
-      projectId?: string
-      /** get_file: file path to read */
-      path?: string
-      /** finalize_plan: exact paths or glob patterns that will be written. `*` matches within a single segment, `**` matches any depth (e.g. `ui_kits/acme/** /*.html`). Max 3 `*`/`**` wildcards per pattern and max 256 entries — use broader globs to cover more files rather than enumerating paths. */
-      writes?: string[]
-      /** finalize_plan: exact paths or glob patterns that will be deleted (same syntax and limits as writes). */
-      deletes?: string[]
-      /** write_files/delete_files/register_assets/unregister_assets: token from a prior finalize_plan call */
-      planId?: string
-      /** write_files: file contents to write (max 256 per call — split larger bundles across multiple write_files calls under the same planId). */
-      files?: Array<{
-        /** Path within the project, e.g. components/button/index.html */
-        path: string
-        /** Path on disk to read file contents from, relative to the localDir approved at finalize_plan. Use the same path as `path`, differing only where the server stores a plainer name. The tool reads, encodes, and uploads directly so the contents never enter the model context. Mutually exclusive with data. */
-        localPath?: string
-        /** Inline file contents (UTF-8 text, or base64 when encoding is "base64"). Do not use: write the content to a file at `path` under the localDir approved at finalize_plan, and pass localPath. */
-        data?: string
-        /** Do not use: localPath files are encoded automatically */
-        encoding?: "base64"
-        mimeType?: string
-      }>
-      /** delete_files: paths to delete. unregister_assets: paths whose Design System pane card should be removed. Max 256 per call — split larger batches across multiple calls under the same planId. */
-      paths?: string[]
-      /** create_project: name for the new design-system project */
-      name?: string
-      /** register_assets: cards to register in the Design System pane. Each path must be in the finalized plan. Run after write_files succeeds. Max 256 per call. */
-      assets?: Array<{
-        /** Short human-readable label ("Primary buttons"), not a path */
-        name: string
-        /** Project-relative path to the preview/spec file this card renders */
-        path: string
-        /** Variants shown ("Primary / secondary / ghost, 3 sizes") */
-        subtitle?: string
-        /** Card dimensions in the Design System pane */
-        viewport?: {
-          width: number
-          height?: number
-        }
-        /** Free-form section label for the Design System pane (max 64 chars). Use the source design system's own categorization if it has one — e.g. Material has Buttons/Cards/Forms/etc., a corporate kit might have Actions/Forms/Navigation. Common foundational labels: "Type", "Colors", "Spacing", "Components", "Brand". The pane groups by the value you send. */
-        group?: string
-      }>
-      /** finalize_plan: directory the bundle was built into. write_files with localPath may only read files inside this directory. Defaults to the current working directory. Resolved to an absolute path and shown in the permission prompt. */
-      localDir?: string
-      /** report_validate: aggregate from the final .render-check.json — counts only, no component names or paths. */
-      counts?: {
-        total: number
-        bad: number
-        thin: number
-        variantsIdentical: number
-        iterations: number
-      }
-    }
-    Edit: {
-      /** The absolute path to the file to modify */
-      file_path: string
-      /** The text to replace */
-      old_string: string
-      /** The text to replace it with (must be different from old_string) */
-      new_string: string
-      /** Replace all occurrences of old_string (default false) */
-      replace_all?: boolean
-    }
-    "enable__mcp__claude-in-chrome": {
-      /** Optional: what you are about to do in the browser, in one or two sentences. */
-      task?: string
-    }
-    "enable__mcp__remote-devices__Claude_Browser": {
-      /** Optional: what you are about to do in the browser, in one or two sentences. */
-      task?: string
-    }
-    "enable__mcp__remote-devices__computer": {
-      /** Optional: what you are about to do on the computer, in one or two sentences. */
-      task?: string
-    }
-    EndConversation: {}
-    EnterPlanMode: {}
-    EnterWorktree: {
-      /** Optional name for a new worktree. Each "/"-separated segment may contain only letters, digits, dots, underscores, and dashes; max 64 chars total. A random name is generated if not provided. Mutually exclusive with `path`. */
-      name?: string
-      /** Path to an existing worktree to switch into instead of creating a new one. Must appear in `git worktree list` for the current repo — or, on first entry from the launch directory, for a repo nested inside it (multi-repo workspace). Mutually exclusive with `name`. */
-      path?: string
-    }
-    ExitPlanMode: {
-      /** Deprecated: no longer used. */
-      allowedPrompts?: Array<{
-        /** The tool this prompt applies to */
-        tool: "Bash"
-        /** Semantic description of the action, e.g. "run tests", "install dependencies" */
-        prompt: string
-      }>
-    }
-    ExitWorktree: {
-      /** "keep" leaves the worktree and branch on disk; "remove" deletes the worktree and, unless a hook made it or git refuses, its branch. */
-      action: "keep" | "remove"
-      /** Required true when action is "remove" and the worktree has uncommitted files or unmerged commits. The tool will refuse and list them otherwise. It also removes the worktree under any task still running there, so set it only after the user has confirmed. */
-      discard_changes?: boolean
-    }
-    FetchInboxMessage: {
-      /** The file_id from the session-inbox notification you received */
-      file_id: string
-    }
-    GetGoal: {}
-    GetTask: {
-      /** The taskId from the result that moved the command to the background */
-      taskId: string
-    }
-    ListAgents: {
-      /** Not available in this build; leave unset. */
-      channel?: string
-      /** Not available in this build; leave unset. */
-      q?: string
-      /** The cursor the last line of a long listing gave, for its next page. Omit to list from the start. */
-      cursor?: string
-    }
-    ListConnectors: {
-      /** Optional filter; omit to list everything. */
-      keywords?: string[]
-    }
-    ListMcpResourcesTool: {
-      /** Optional server name to filter resources by */
-      server?: string
-    }
-    ListPlugins: {
-      /** Optional filter; omit to list everything. */
-      keywords?: string[]
-    }
-    ListSkills: {
-      /** Optional filter; omit to list everything. */
-      keywords?: string[]
-    }
-    LSP: {
-      /** The LSP operation to perform */
-      operation: "goToDefinition" | "findReferences" | "hover" | "documentSymbol" | "workspaceSymbol" | "goToImplementation" | "prepareCallHierarchy" | "incomingCalls" | "outgoingCalls"
-      /** The absolute or relative path to the file */
-      filePath: string
-      /** The line number (1-based, as shown in editors) */
-      line: number
-      /** The character offset (1-based, as shown in editors) */
-      character: number
-      /** The symbol name or partial name to search for (workspaceSymbol only). Most language servers return no results for an empty query, so always provide it when using workspaceSymbol. */
-      query?: string
-    }
-    McpTaskCheck: {
-      /** The id of the background task, the same as for TaskStop. */
-      task_id: string
-    }
-    McpTaskResumePolling: {
-      /** The id of the background MCP task, as its notification gave it. */
-      task_id: string
-    }
-    McpTaskShowQuestion: {
-      /** The id of the background MCP task, as its notification gave it. */
-      task_id: string
-    }
-    memory_list: {
-      /** Id of the memory store to list. Omit to list the memory stores available in this session (id, description, writable or read-only, and the path of its index document). */
-      store?: string
-      /** Optional directory prefix to list only documents under it (e.g. /feedback/). Matching is directory-aligned (/x is the same as /x/). Omit to list the whole store. */
-      path_prefix?: string
-      /** Path of the last entry from a previous call. Returns entries after this path. */
-      cursor?: string
-    }
-    memory_read: {
-      /** Id of the memory store to read from (call memory_list with no arguments to see the stores available in this session). */
-      store: string
-      /** Path of the memory document to read (e.g. /MEMORY.md). */
-      path: string
-    }
-    memory_write: {
-      /** Id of the memory store to write to (call memory_list with no arguments to see the stores available in this session). */
-      store: string
-      /** Path of the document to create or update (e.g. /feedback_testing.md). */
-      path: string
-      /** Full text content to write (UTF-8). Replaces the entire document — any line you omit is deleted. Line endings are normalized to LF, invisible/format characters are stripped, and other control characters are replaced with U+FFFD. Empty or whitespace-only content is rejected. Capped at 100KB per document. */
-      content: string
-      /** Pass the 12-character version token from your most recent memory_read or memory_write of this file. For a file that does not yet exist (not shown in the listing), pass the literal word new (without quotes; an empty string is treated the same way). For any file already in the listing, memory_read it first to get its version token — the listing itself does not contain version tokens. Never invent a value. */
-      if_version: string
-    }
-    Monitor: {
-      /** Short human-readable description of what you are monitoring (shown in notifications). */
-      description: string
-      /** Kill the monitor after this deadline. Default 300000ms. Deadlines above 1800000ms are capped to 1800000ms. You are notified at expiry and can re-arm. */
-      timeout_ms: number
-      /** Shell command or script. Each stdout line is an event; exit ends the watch. */
-      command?: string
-      /** WebSocket to open. Each text frame is an event; binary frames are reported as a placeholder line. Socket close ends the watch. Cannot be combined with command. */
-      ws?: {
-        url: string
-        protocols?: string[]
-      }
-    }
-    NotebookEdit: {
-      /** The absolute path to the Jupyter notebook file to edit (must be absolute, not relative) */
-      notebook_path: string
-      /** The ID of the cell to edit. When inserting a new cell, the new cell will be inserted after the cell with this ID, or at the beginning if not specified. */
-      cell_id?: string
-      /** The new source for the cell */
-      new_source: string
-      /** The type of the cell (code or markdown). If not specified, it defaults to the current cell type. If using edit_mode=insert, this is required. */
-      cell_type?: "code" | "markdown"
-      /** The type of edit to make (replace, insert, delete). Defaults to replace. */
-      edit_mode?: "replace" | "insert" | "delete"
-    }
-    OfferChromeSetup: {
-      /** A short phrase naming what the task needs the user's own browser for. */
-      reason?: string
-    }
-    PauseGoal: {
-      /** What blocks you and what you need from the user, who reads this. At most 500 characters. */
-      reason: string
-    }
-    Poll: {}
-    Projects: {
-      method: "project_info" | "project_read" | "project_search" | "project_write" | "project_delete" | "project_memory_list" | "project_memory_read"
-      /** project_read/project_write/project_delete: doc path. project_write: an existing path is replaced in place; a new bare filename (no "/") is namespaced to "claude/<name>". project_memory_read: memory file path as listed by project_memory_list. */
-      path?: string
-      /** project_write: inline doc text. Mutually exclusive with local_path. Use local_path for anything you have on disk. */
-      content?: string
-      /** project_write: a file inside the working directory to upload. The tool reads, encodes, and uploads directly — contents never enter your context. Mutually exclusive with content. */
-      local_path?: string
-      /** project_write: true marks this doc as the file the user needs to see — the deliverable they asked for or must act on. Defaults to false; leave it unset for routine saves, notes, and bulk writes. */
-      present_to_user?: boolean
-      /** project_search: knowledge-base query */
-      query?: string
-      /** project_search: number of hits (default 5) */
-      n?: number
-    }
-    propose_skills: {
-      proposals: Array<{
-        /** kebab-case skill slug; must not contain "claude" or "anthropic"; at most 64 characters for a new skill */
-        name: string
-        kind: "new" | "improvement"
-        /** Name of the existing skill to update. Required when kind is 'improvement'; omit for 'new'. */
-        target?: string
-        /** One short sentence saying when to use this skill: aim for under 200 characters, never more than 1024, and no angle brackets. Shown on the review card and saved as the skill's description, which is what decides when the skill is used. For an improvement, reuse the existing skill's description unless the change alters when the skill applies. */
-        description: string
-        /** memory file paths where this procedure was observed */
-        evidence?: string[]
-        /** For an improvement, in place of skillMd: your changes to the skill's SKILL.md, applied in order. They apply to that file as it is now, not to an earlier proposal of yours. The card shows the whole updated file. The name and description come from the fields above, not from the frontmatter. */
-        edits?: Array<{
-          /** Text to replace. It must occur exactly once in that SKILL.md */
-          old_string: string
-          /** Text to put in its place */
-          new_string: string
-        }>
-        /** For a new skill or a full rewrite. The complete SKILL.md exactly as it should be saved: frontmatter plus the full body. When the user saves, the body below the frontmatter becomes the skill's entire instructions and the name and description come from the fields above; other frontmatter keys are not kept. For an improvement this replaces the existing skill's SKILL.md entirely, so read that skill's current SKILL.md first and include everything worth keeping, not only the changes. */
-        skillMd?: string
-      }>
-    }
-    PublishPlugin: {
-      /** The plugin's folder on this machine: the one that holds .claude-plugin/plugin.json, or a mod's hooks/ where there is no manifest yet. */
-      path: string
-      /** Where to publish. The one destination is the library of the organization the session is signed in to. */
-      destination?: "organization"
-      /** What the plugin does, in a sentence: used only for a manifest written for a folder that has none. */
-      description?: string
-      /** True only when the person said to replace the plugin of the same name that is already in their uploads on claude.ai. */
-      replace?: boolean
-      /** Leave out. The tool fills it for the question the person answers: the organization, the folder, the steps, and the files sent. */
-      shown?: string[]
-      /** Leave out. The tool fills it with the same question as data, for a surface that draws its own: what a yes binds to, every file sent, and the entries that stay and are named. */
-      question?: {
-        /** What a yes binds to: the publish is of this, or refused. */
-        digest: string
-        title: string
-        organization: {
-          id: string
-          name?: string
-        }
-        plugin: {
-          name: string
-          version?: string
-        }
-        folder: string
-        /** Whether a plugin of this name on the shelf is replaced. */
-        mode: "new" | "replace"
-        /** What a yes sets off, a sentence each, in order. */
-        steps: string[]
-        /** What the person is warned of, a sentence each: a file sent although its name is one a secret hides under, and that other entries stay behind unnamed. */
-        warnings: string[]
-        /** The manifest a yes writes into the folder first, if any. */
-        writes?: {
-          path: string
-          text: string
-        }
-        /** The whole count and size of what is sent. */
-        sends: {
-          files: number
-          bytes: number
-        }
-        /** The files sent, in the order of their paths. */
-        files: Array<{
-          path: string
-          bytes: number
-          sha256: string
-          /** Whether it is sent as runnable. */
-          runs: boolean
-        }>
-        /** How many entries stay on the machine and are counted here. */
-        staying: number
-        /** The entries that stay and are named, each with why. */
-        stays: Array<{
-          path: string
-          why: "link" | "hard-link" | "ignored" | "secret" | "never" | "generated" | "special" | "backslash"
-          words: string
-        }>
-        /** The list, a line each, of every file sent and every entry that stays and is named, and a last line saying so where entries stay unnamed: its sha256, and the file that holds it. */
-        list: {
-          sha256: string
-          path?: string
-        }
-        /** Present only when the lists are over the bound: how many files and entries they do not name. The list file names them. */
-        unnamed?: {
-          files: number
-          stays: number
-        }
-      }
-    }
-    PushNotification: {
-      /** The notification body. Keep it under 200 characters; mobile OSes truncate. */
-      message: string
-      status?: "proactive"
-    }
-    Read: {
-      /** The absolute path to the file to read */
-      file_path: string
-      /** The line number to start reading from. Only provide if the file is too large to read at once */
-      offset?: number
-      /** The number of lines to read. Only provide if the file is too large to read at once. */
-      limit?: number
-      /** Page range for PDF files (e.g., "1-5", "3", "10-20"). Only applicable to PDF files. Maximum 20 pages per request. */
-      pages?: string
-      /** Set to true to read a text file, or a line range of one, that is over the usual size limits, up to what still fits in your context. Only use this when you genuinely need all of it or the user asked for the whole file; otherwise read it in parts with offset and limit, or search it. */
-      allow_large?: boolean
-    }
-    ReadMcpResourceDirTool: {
-      /** The MCP server name */
-      server: string
-      /** The directory resource URI to list */
-      uri: string
-    }
-    ReadMcpResourceTool: {
-      /** The MCP server name */
-      server: string
-      /** The resource URI to read */
-      uri: string
-    }
-    ReadNotifications: {}
-    ReadWidgetContext: {
-      /** A widget_id as a reminder or an earlier answer named it, to read only that view; omit it to read every held view. */
-      widget_id?: string
-    }
-    RemoteTrigger: {
-      action: "list" | "get" | "create" | "update" | "run" | "create_webhook_trigger" | "list_runs" | "get_run_log"
-      /** Required for get, update, run, and list_runs */
-      trigger_id?: string
-      /** Required for get_run_log: a run session id (cse_… or session_…, from list_runs) */
-      session_id?: string
-      /** The next_cursor from the previous page of the same listing (list_runs with the same trigger_id, or get_run_log with the same session_id), passed back unchanged. Not an offset, a count or an event number. */
-      cursor?: string
-      /** Required for create and update; optional for run */
-      body?: {}
-    }
-    REPL: {
-      /** JavaScript code to execute. Supports top-level await. State persists across calls. */
-      code: string
-      /** Clear, concise description of what this script does in active voice (5-10 words). E.g. "Trace upgrade message to its feature flag" */
-      description?: string
-      /** Optional limit on the script's own running time in milliseconds; time spent inside the tool calls it awaits is not counted (default 30000, max 600000) */
-      timeout?: number
-    }
-    ReportFindings: {
-      /** Effort level the review ran at */
-      level?: "low" | "medium" | "high" | "xhigh" | "max"
-      /** Verified findings, most-severe first; empty if none survived */
-      findings: Array<{
-        /** Repo-relative path of the file the finding is in */
-        file: string
-        /** 1-indexed line the finding anchors to */
-        line?: number
-        /** Statement of the defect */
-        summary: string
-        /** Compressed label for compact UI (≤60 chars): the claim alone, no rationale or consequence clause */
-        short_summary?: string
-        /** Concrete inputs/state → wrong output/crash */
-        failure_scenario: string
-        /** Short kebab-case slug of the finding type, e.g. "correctness", "simplification", "efficiency", "test-coverage" */
-        category?: string
-        /** Set when the review instructions ask for it. important: a bug the change adds or makes worse; pre_existing: a bug that was there before the change; nit: a minor issue */
-        severity?: "important" | "pre_existing" | "nit"
-        /** Set when a verify pass ran; absent on inline-only reviews */
-        verdict?: "CONFIRMED" | "PLAUSIBLE"
-        /** Set ONLY when re-reporting after applying fixes: what happened to this finding */
-        outcome?: "fixed" | "skipped" | "no_change_needed"
-      }>
-    }
-    request_computer: {
-      task?: unknown
-    }
-    ScheduleWakeup: {
-      /** Seconds from now to wake up. Clamped to [60, 3600] by the runtime. Required unless `stop` is true. */
-      delaySeconds?: number
-      /** One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific. Required unless `stop` is true. */
-      reason?: string
-      /** The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true. */
-      prompt?: string
-      /** Set to true to end the dynamic loop immediately instead of scheduling another wakeup. When true, all other fields are ignored and no further wakeups fire. */
-      stop?: boolean
-      /** true = nothing changed (you checked and there is nothing to report). false = something happened worth keeping (edited a file, posted a message, advanced state, surfaced a finding). Consecutive noop:true ticks are collapsed in the user's terminal view and tracked as a streak. Required unless `stop` is true. */
-      noop?: boolean
-    }
-    SearchMcpRegistry: {
-      /** Keyword phrases describing the user's intent or a named product. */
-      keywords: string[]
-    }
-    SearchPlugins: {
-      /** Keyword phrases describing the user's intent. */
-      keywords: string[]
-    }
-    SearchSkills: {
-      /** Keyword phrases describing the user's intent. */
-      keywords: string[]
-    }
-    SendFeedback: {
-      /** What kind of feedback this is. */
-      type: "bug" | "idea" | "missing_capability"
-      /** Short, specific one-line summary of the issue. */
-      title: string
-      /** Labeled bullets, in order: **What happened:** (observed vs. expected, exact error text if short); **What the user said:** (quoted, or "User didn't comment; observed by the model."); **Repro:** (minimal steps); **Evidence:** (request IDs, timestamps, paths, versions; omit if none); optionally a final **Cause:** only if verified in-session. One to three lines per bullet. No narrative paragraphs, no speculation, no secrets. */
-      details: string
-      /** Optional short tag naming the part of Claude Code this is about (e.g. "hooks config", "/help", "file editing"). Leave blank if unclear. */
-      area?: string
-      /** When the report is about MODEL BEHAVIOR (not a product bug), the closest failure mode, or `other` when it is a model-behavior issue that fits no listed value. Omit only when the report is a product/tool bug with no model-behavior component. */
-      failure_mode?: "instruction_following" | "destructive_actions" | "code_quality" | "repetition_and_looping" | "model_regression" | "overconfidence_and_hallucination" | "context_and_memory" | "overeager" | "over_correction" | "stopping_short" | "dispute_or_decline" | "subagent_overspawn" | "tone_or_preachiness" | "excessive_questions" | "unwanted_scope" | "other"
-      /** What kind of task the session was doing when the issue occurred, or `other` when it is a clear task that fits no listed value. Omit only if genuinely unclear. */
-      task_category?: "code_edit" | "debug" | "explain" | "plan" | "shell" | "search" | "review" | "other"
-    }
-    SendFile: {
-      /** Recipient: a peer session name from ListAgents, or an explicit uds:<socket> / bridge:<session id> address */
-      to: string
-      /** File paths (absolute or relative to cwd) to send. Always pass an array, even for a single file. */
-      files: string[]
-      /** Optional short message delivered alongside the files */
-      message?: string
-    }
-    SendMessage: {
-      /** Recipient: a name from ListAgents (append its " [ref]" only when a listing or an error shows one), a teammate name, "main", or a background agent's agentId */
-      to: unknown & unknown
-      /** A 5-10 word label for your own transcript row (not transmitted — the recipient previews the first line of `message`). Truncated to 200 characters rather than rejected. */
-      summary?: string
-      /** Plain text message content. The recipient's human sees only the FIRST LINE as a one-line preview until they expand it, so make the first line a clear, self-contained sentence saying what this is about — not a greeting, preamble, or bare @-mention. */
-      message: string
-      /** Ask a session ON THIS MACHINE to send you ONE notice when it next goes idle (finishes its turn with nothing queued) or exits — opt-in, one-shot, no polling. With a message: deliver it now AND subscribe. Without a message (omit it): a pure subscription that costs the other session nothing. */
-      notify_when_idle?: boolean
-    }
-    SendToProject: {
-      /** Name for the new project — normally the repository or folder name the skill reported. Kept to one line of at most 46 characters. */
-      project_name: string
-      /** Only when /send-to-project named an existing Claude Project to send to: its id as the command gave it, unchanged. Omit to create a new project. */
-      project_id?: string
-      /** Add this folder’s GitHub origin as the project’s repository. The tool reads the remote from git itself; pass false when the folder has no GitHub origin or the user said not to add it. */
-      attach_git_remote: boolean
-      /** Where this tool’s description says it sends one message: summary alone, which is the message. Otherwise the brief you drafted of the work to carry on, in the propose_project_setup shape: summary (2–3 plain sentences, no markdown: what the work is, where it stands and what is left; it is also saved in project memory), sessions (≤4 threads for work left unfinished: title, self-contained prompt, one-line description, basis, who ∈ claude|you, produces ∈ pr|doc|decision), routines (≤3 scheduled tasks, only when asked for or when a check was run by hand on more than one day: name, 5-field UTC cron at most hourly, prompt, description), and, for a new project only (never with project_id), instructions (standing rules that recurred, as a few short bullet lines; never a description of the project or the work), icon (one of Projects, Folder, Code, Database, HandHeart, Beaker, Wrench, Activity, Chart, Team, Users, Book, Box, Note, File, Lightbulb, Palette, Star, Flag, Home, Sun, Clock, Calendar, Scroll, …) and color. Leave name out: project_name names a new project and an existing one keeps its own. evidence.sessions_matched = how many of the quoted sessions the brief draws on (the tool fills the other counts). Every field is optional; send only what the work supports. Shown to the user on the confirmation pane, or on Claude Desktop’s permission card. After their Yes on the pane, or a click on Desktop’s card that Desktop attests, the brief is posted as the project’s setup card as given (a new project’s icon, color and instructions are set on the project at create instead of going on the setup card). After any other allow (another host application, a hook, or a Desktop build that does not attest clicks), everything goes on the setup card for the user to confirm. No thread starts on approval in either case: the setup card lists them and the user starts each one there. */
-      proposal: {
-        name?: string
-        icon?: "Projects" | "Folder" | "Code" | "Database" | "HandHeart" | "Beaker" | "Wrench" | "Activity" | "Chart" | "Team" | "Users" | "Book" | "Box" | "Note" | "File" | "Lightbulb" | "Palette" | "Star" | "Flag" | "Home" | "Sun" | "Clock" | "Calendar" | "Scroll" | "Moon" | "MoonStars" | "SunHorizon" | "Owl" | "Atom" | "DNA" | "Orbit" | "Globe" | "Cloud" | "Hammer" | "Key" | "Lock" | "Camera" | "Microphone" | "CoffeeCup" | "Gift" | "Ghost" | "GraduationCap" | "Library" | "Spreadsheet" | "Slides" | "Checklist" | "Clipboard" | "Image" | "Bookmark" | "Bank" | "Signpost" | "MapPin" | "Mailbox" | "Heart" | "Lightning" | "Shapes" | "Goal" | "Scale" | "Eye" | "Binoculars" | "Bullhorn" | "PaperPlane" | "ChartLine" | "Timer"
-        color?: "red" | "orange" | "green" | "aqua" | "blue" | "violet" | "magenta"
-        summary?: string
-        instructions?: string
-        routines?: {
-          name: string
-          cron_expression: string
-          prompt: string
-          description?: string
-        }[]
-        sessions?: Array<{
-          title: string
-          prompt: string
-          description: string
-          basis: string
-          who: "claude" | "you"
-          produces: "pr" | "doc" | "decision"
-        }>
-        evidence?: {
-          sessions_matched?: number
-          sessions_considered?: number
-          window_days?: number
-        }
-      }
-    }
-    SendToProjectContext: {}
-    SendUserFile: {
-      /** File paths (absolute or relative to cwd) to send to the user. Always pass an array, even for a single file. */
-      files: string[]
-      /** Optional short caption for the file(s). */
-      caption?: string
-      /** Use 'proactive' when you're surfacing a file the user hasn't asked for and needs to see now — a generated artifact, a completed report. Use 'normal' when replying to something the user just said. */
-      status: "normal" | "proactive"
-      /** How the client should present the file. 'render' opens it inline in the side panel (for HTML, SVG, Mermaid, images, PDFs — anything the user wants to look at now). 'attach' shows a download card only, no inline preview (for deliverables the user will save and open elsewhere). Omit to let the client decide by file type — today that means renderable types render and everything else attaches, same as before this parameter existed. */
-      display?: "render" | "attach"
-    }
-    SendUserMessage: {
-      /** The message for the user. Supports markdown formatting. */
-      message: string
-    }
-    SetGoal: {
-      /** The completion condition to set, written so a separate evaluator can verify it from the conversation (e.g. "all tests in test/auth pass (bun test exits 0)"). At most 500 characters — the user must be able to read the whole condition in the approval dialog. */
-      condition: string
-      /** Whether to ask the user for approval before the goal is set. Defaults to true — an approval dialog is shown. Set false ONLY when the user's own words in this conversation stated this outcome as what they want; the goal is then set directly, with a visible notice in the transcript, and the user can clear it with /goal clear. While a goal is active the dialog is shown whatever this says. */
-      ask_user?: boolean
-    }
-    ShareOnboardingGuide: {
-      /** 'check' (default): if ONBOARDING.md is present locally, uploads it to the most-recent guide (creates one if none exist); otherwise reports the existing link without uploading. 'update': upload to a specific guide by short_code. 'create': always make a new link. 'delete': remove the guide named by short_code; with no short_code, nothing is deleted and the user's guides are listed. */
-      mode: "check" | "update" | "create" | "delete"
-      /** Short code of one guide, from an earlier call's result. Required by delete. With check or update, targets that guide instead of the most recently updated one. */
-      short_code?: string
-    }
-    ShowOnboardingRolePicker: {}
-    Skill: {
-      /** The name of a skill from the available-skills list. Do not guess names. */
-      skill: string
-      /** Optional arguments for the skill */
-      args?: string
-    }
-    SuggestConnectors: {
-      /** directoryUuid or server_id values to resolve. */
-      uuids: string[]
-    }
-    SuggestPluginInstall: {
-      /** Short header tying the suggestion to the user request. */
-      contextLabel: string
-      /** Plugins sourced from SearchPlugins results. */
-      plugins: {
-        pluginId: string
-        pluginName: string
-        description: string
-        skills?: {
-          name: string
-          description?: string
-        }[]
-      }[]
-      /** How this suggestion started: 'user_asked' or 'proactive'. */
-      trigger?: "user_asked" | "proactive"
-    }
-    SuggestSkills: {
-      /** Topic keywords from the user's request. */
-      keywords: string[]
-      contextLabel?: string
-      /** How this suggestion started: 'user_asked' or 'proactive'. */
-      trigger?: "user_asked" | "proactive"
-    }
-    TaskCreate: {
-      /** A brief title for the task */
-      subject: string
-      /** What needs to be done */
-      description: string
-      /** Present continuous form shown in spinner when in_progress (e.g., "Running tests") */
-      activeForm?: string
-      /** Arbitrary metadata to attach to the task */
-      metadata?: {}
-    }
-    TaskGet: {
-      /** The ID of the task to retrieve */
-      taskId: string
-    }
-    TaskList: {}
-    TaskStop: {
-      /** The ID of the background task to stop. Agent-team teammates and named background agents are also accepted by agent ID or name. */
-      task_id?: string
-      /** Deprecated: use task_id instead */
-      shell_id?: string
-    }
-    TaskUpdate: {
-      /** The ID of the task to update */
-      taskId: string
-      /** New subject for the task */
-      subject?: string
-      /** New description for the task */
-      description?: string
-      /** Present continuous form shown in spinner when in_progress (e.g., "Running tests") */
-      activeForm?: string
-      /** New status for the task */
-      status?: "pending" | "in_progress" | "completed" | "deleted"
-      /** Task IDs that this task blocks */
-      addBlocks?: string[]
-      /** Task IDs that block this task */
-      addBlockedBy?: string[]
-      /** New owner for the task */
-      owner?: string
-      /** Metadata keys to merge into the task. Set a key to null to delete it. */
-      metadata?: {}
-    }
-    TodoWrite: {
-      /** The updated todo list */
-      todos: Array<{
-        content: string
-        status: "pending" | "in_progress" | "completed"
-        activeForm: string
-      }>
-    }
-    ToolSearch: {
-      /** Query to find deferred tools. Use "select:<tool_name>" for direct selection, or keywords to search. */
-      query: string
-      /** Maximum number of results to return (default: 5) */
-      max_results?: number
-    }
-    WaitForMcpServers: {
-      /** Server names to wait for (default: all pending) */
-      servers?: string[]
-    }
-    WebFetch: {
-      /** The URL to fetch content from */
-      url: string
-      /** The prompt to run on the fetched content */
-      prompt: string
-      /** Character position in the page text to start reading from. Use it to read on through a page too long for one call, with the value the previous result gave. */
-      offset?: number
-    }
-    WebSearch: {
-      /** The search query to use */
-      query: string
-      /** Only include search results from these domains */
-      allowed_domains?: string[]
-      /** Never include search results from these domains */
-      blocked_domains?: string[]
-      /** "standard": the normal web search: quick and cheap; right for straightforward lookups (reference facts, official pages, documentation, well-known people, places and topics) and simple follow-up lookups. "extended": a thorough, fresh search at several times the cost and latency. */
-      mode: "standard" | "extended"
-    }
-    Workflow: {
-      /** Self-contained workflow script. Must begin with `export const meta = { name, description, phases }` (pure literal, no computed values) followed by the script body using agent()/parallel()/pipeline()/phase(). */
-      script?: string
-      /** Name of a predefined workflow (built-in or from .claude/workflows/). Resolves to a self-contained script. */
-      name?: string
-      /** Ignored — set the workflow description in the script's `meta` block. */
-      description?: string
-      /** Ignored — set the workflow title in the script's `meta` block. */
-      title?: string
-      /** Optional input value exposed to the script as the global `args`, verbatim. Pass arrays/objects as actual JSON values, NOT as a JSON-encoded string — a stringified list breaks `args.filter`/`args.map` in the script. Use for parameterized named workflows (e.g. a research question). */
-      args?: unknown
-      /** Path to a workflow script file on disk. Every Workflow invocation persists its script under the session directory and returns the path in the tool result. To iterate, edit that file with Write/Edit and re-invoke Workflow with the same `scriptPath` instead of re-sending the full script. Takes precedence over `script` and `name`. */
-      scriptPath?: string
-      /** Run ID of a prior Workflow invocation to resume from. The cache is positional: agent() calls replay from cache up to the first call that failed, no longer matches the earlier run (edited, added, removed or reordered) or never started in it; that call and every call after it run again, even when their own (prompt, opts) are unchanged. A call a usage limit refused, or one still running when the run stopped, usually runs again without ending reuse: finished calls after it still come from cache. Same-session only. Stop the prior run first (TaskStop) before resuming. */
-      resumeFromRunId?: string
-    }
-    WrapUp: {
-      /** Two or three short sentences to the user, under 300 characters if you can: what is now true or changed, then where it stands, including what is not done or not verified. */
-      recap: string
-      /** The one decision that is the user's call, under 100 characters if you can: a choice, a go-ahead, an approval. No reason, no recommendation, no list of the options the buttons give. */
-      ask?: string
-      /** true when your work stops here until the user answers; omit when the answer can wait. */
-      blocked?: boolean
-      /** One or two buttons that answer ask, your recommendation first; a second only when it is a realistic alternative. Needs ask. */
-      actions?: Array<{
-        /** A reply: the button's text, which a click sends you as the user's message. 1-3 plain words, at most 24 characters ("Yes, fix 1", "Not now"). The first button is your pick, so no need to say so. Each word starts with a letter or digit. No quotes, code marks, arrows, emoji, @ or =. Write & only between blanks. */
-        label: string
-      } | {
-        /** One of the app's own buttons, which asks you to check this turn's changes (verify) or, on an open pull request, to fix its failing checks, address its requested changes or resolve its merge conflicts. The app shows it only while that applies, so prefer a reply. */
-        action: "verify" | "fix_ci" | "address_comments" | "resolve_conflicts"
-      }>
-    }
-    Write: {
-      /** The absolute path to the file to write (must be absolute, not relative) */
-      file_path: string
-      /** The content to write to the file */
-      content: string
-    }
-    Yield: {}
-  }
-}
-
-// The structured results of the same tools, from each tool's output
-// schema. Merges into ToolCallResult (BuiltinToolResults) so after
-// `e.tool === "Bash"` the `result` of `next(e)` is the tool's record.
-declare module 'claude-code' {
-  interface BuiltinToolResults {
-    Agent: {
-      agentId: string
-      /** @internal Count of leading harness-authored content blocks (hand-back provenance bookkeeping; not a stable consumer field) */
-      harnessNoteCount?: number
-      /** @internal Count of trailing harness-authored content blocks (hand-back provenance bookkeeping; not a stable consumer field) */
-      harnessTailCount?: number
-      /** @internal Fingerprint binding the harness section counts to the exact content they were computed against; a hook rewrite invalidates the counts rather than misplacing rewritten bytes */
-      harnessSectionHash?: string
-      agentType?: string
-      /** @internal How the report reached this result when the subagent reports through the SubagentHandback tool: 'send' = delivered, passed by auto mode's review or with a note that the review could not run; 'flagged' = delivered under a SECURITY WARNING; 'withheld' = nothing was delivered */
-      handback?: "send" | "flagged" | "withheld"
-      /** @internal The report a 'send' or 'flagged' hand-back delivered, for a client to render instead of content */
-      handbackReport?: {
-        /** The subagent's whole report, never truncated, with a backslash inserted into text that imitates harness markup, such as a system tag (`<system-reminder>`), a `[harness:` line or a turn marker (`Human:` at the start of a line) */
-        text: string
-        /** Auto mode's warning to show above `text`: a SECURITY WARNING, or a note that the review could not run */
-        warning?: string
-        /** Id of the subagent's own SubagentHandback tool_use block that sent the report, not of the call that started the agent. Copies of one report repeat it. Show the report even when no such block is loaded */
-        toolUseId?: string
-      }
-      content: Array<{
-        type: "text"
-        text: string
-        citations?: unknown[] | null
-      }>
-      resolvedModel?: string
-      modelsUsed?: string[]
-      totalToolUseCount: number
-      totalDurationMs: number
-      totalTokens: number
-      usage: {
-        input_tokens: number
-        output_tokens: number
-        cache_creation_input_tokens: number | null
-        cache_read_input_tokens: number | null
-        server_tool_use: {
-          web_search_requests: number
-          web_fetch_requests: number
-        } | null
-        service_tier: string | null
-        cache_creation: {
-          ephemeral_1h_input_tokens: number
-          ephemeral_5m_input_tokens: number
-        } | null
-        inference_geo?: string | null
-        speed?: string | null
-        iterations?: unknown
-        output_tokens_details?: {
-          thinking_tokens?: number | null
-        } | null
-        fallback_credit?: unknown
-      }
-      toolsUsed?: string[]
-      toolStats?: {
-        readCount: number
-        searchCount: number
-        bashCount: number
-        editFileCount: number
-        linesAdded: number
-        linesRemoved: number
-        otherToolCount: number
-        frameCount?: number
-      }
-      status: "completed"
-      prompt: string
-      worktreePath?: string
-      worktreeBranch?: string
-      /** @internal Where a mod isolated the agent in its parent's own folder and its work was kept: the labels it is found under. No worktreePath comes with it */
-      inPlace?: {
-        vcs: string
-        branch?: string
-      }
-      /** @internal False when the calling agent cannot continue this agent with a follow-up message (it holds no messaging tool); absent means it can. */
-      canContinueAgent?: boolean
-      /** @internal The subagent's TaskCreate and TaskUpdate calls that succeeded, in order: each call's tool, its input as the model wrote it, and its result text. The subagent writes the session's task list, and no other row of the main transcript shows these calls. A missing member does not mean that no call ran. A host may read it, so a later build only adds keys to a call: see "For another program that reads a sub-agent's task calls" in docs/task-list-across-compaction.md */
-      taskCalls?: Array<{
-        name: "TaskCreate" | "TaskUpdate"
-        input: unknown
-        result: string
-      }>
-    } | {
-      status: "async_launched"
-      isAsync?: true
-      /** The ID of the async agent */
-      agentId: string
-      /** The description of the task */
-      description: string
-      /** Model in use at the backgrounding transition (a pre-background swap is reflected here) */
-      resolvedModel?: string
-      /** Ordered distinct models used before backgrounding (length > 1 means a mid-run swap) */
-      modelsUsed?: string[]
-      /** The prompt for the agent */
-      prompt: string
-      /** Path to the output file for checking agent progress */
-      outputFile: string
-      /** Whether the calling agent has Read/Bash tools to check progress */
-      canReadOutputFile?: boolean
-      /** @internal False when the calling agent cannot continue this agent with a follow-up message (it holds no messaging tool); absent means it can. */
-      canContinueAgent?: boolean
-      /** @internal True when this foreground agent was moved to the background because nobody had answered its permission prompt (drives the model-facing text; not a stable API) */
-      waitsAtPermissionPrompt?: boolean
-      /** @internal True when this unisolated write-capable agent was launched into a working directory where another one is already running and a worktree could have been made here (drives a model-facing note; not a stable consumer field) */
-      sharesCwd?: boolean
-    } | {
-      status: "remote_launched"
-      /** The ID of the remote agent task */
-      taskId: string
-      /** The URL of the cloud session */
-      sessionUrl: string
-      /** The description of the task */
-      description: string
-      /** The prompt for the agent */
-      prompt: string
-      /** Path to the output file for checking agent progress */
-      outputFile: string
-    }
-    AppifactRepl: {
-      /** The script's stdout */
-      output: string
-      /** The script's stderr */
-      stderr: string
-      /** The script's exit code; null when a signal ended it or it never started */
-      exitCode: number | null
-      /** The signal that ended the script, if one did */
-      signal: string | null
-      /** Why the run ended without running the whole code: an interruption, or a spawn failure */
-      note?: string
-      /** What the script sent with claude.see(), one entry per call, as attached */
-      seen?: Array<{
-        /** The call's text block, fenced */
-        text: string
-        images: Array<{
-          media_type: "image/png" | "image/jpeg"
-          /** base64 */
-          data: string
-        }>
-      }>
-      /** The tools the script's artifact calls reached whose names this conversation's prompt did not yet carry: the tool_result opens with a tools-used-before-summary line naming them */
-      toolsUsed?: string[]
-    }
-    Artifact: {
-      created_from_type: true
-      already_created?: true
-      url: string
-      version: string
-      owned?: boolean
-      path?: string
-      title?: string
-      type: {
-        url: string
-        release: string
-      }
-      own_files: string[]
-      type_files: string[]
-      served_at?: string
-      served_root?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      auto_open?: "at_create" | "after_first_write"
-      warnings?: string[]
-      files_error?: string
-      files_error_kind?: "type_owned_path"
-      provisioned?: {
-        store: string
-        project_id: string
-        file_id?: string
-        node_id?: string
-      }
-      liveSubscription?: string
-      pinned?: boolean
-      instructions?: string
-      instructions_chars?: number
-      instructions_clipped?: boolean
-      instructions_unavailable?: string
-      viewer_note?: string
-      init_references?: {
-        docs: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        unavailable?: {
-          path: string
-          why: string
-        }[]
-      }
-      after_quickstart?: {
-        design_system?: string
-        saved_system?: string
-        saved_system_dir?: string
-        saved_pages_dir?: string
-        not_listed?: boolean
-      }
-      design_systems?: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-      design_systems_note?: string
-      design_system?: {
-        url?: string
-        default?: string
-        title?: string
-        store?: boolean
-        docs?: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        token_files?: string[]
-        unavailable?: string
-      }
-    } | {
-      opened: true
-      url: string
-      artifact_id: string
-      title?: string
-      owned?: boolean
-    } | {
-      url: string
-      path: string
-      artifact_id?: string
-      title?: string
-      version?: string
-      capabilities?: unknown
-      stored?: {
-        contract: string
-        preferredContract?: string
-        capabilities?: {}
-        carried?: boolean
-        read?: string
-      }
-      warnings?: string[]
-      publishesRemaining?: number
-      publishesResetAt?: number
-      contract?: string
-      updated?: boolean
-      owned?: boolean
-      icon?: string
-      faviconSent?: true
-      iconDropped?: true
-      audience?: string
-      folder_audience?: "others" | "unknown"
-      seq?: number
-      unchanged?: true
-      merged_over?: {
-        base: string
-        live?: string
-        changed?: Array<{
-          path: string
-          sha256: string | null
-        }>
-        omitted?: number
-      }
-      liveSubscription?: string
-      verifyGuide?: string
-      editsApplied?: number
-      editsNotWritten?: "write_failed" | "not_writable" | "changed_during_publish" | "hard_linked"
-      seededThread?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      pinned?: boolean
-      /** The Artifact type (and release) this Artifact was created from */
-      type?: {
-        url: string
-        release: string
-        latest?: string
-        blocked?: {
-          to?: string
-          reason: string
-          conflict_count?: number
-          paths?: string[]
-        }
-      }
-      own_files?: string[]
-      type_files?: string[]
-      served_at?: string
-      served_root?: string
-      new_files?: string[]
-      unchanged_files?: string[]
-    } | {
-      artifacts: Array<{
-        title: string
-        url: string
-        favicon?: string
-        updatedAt?: string
-        rel?: "mine" | "shared"
-        external?: true
-        role?: "editor" | "commenter" | "reader" | "viewer"
-        outsidersMayHaveWritten?: true
-        listedKind?: string
-        pinned?: boolean
-      }>
-      truncated?: boolean
-      total?: number
-      total_at_least?: true
-      next_page_token?: string
-      pins_enabled?: boolean
-      scope?: "shared" | "all"
-      external_listed?: true
-    } | {
-      read: {
-        url: string
-        bytes: number
-        code: number
-        codeText: string
-        result: string
-        durationMs: number
-        title?: string
-      }
-      owned?: boolean
-      artifactRead?: {
-        slug: string
-        ver?: string
-        seeded?: false
-      }
-    } | {
-      artifact_types: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-      }[]
-      query?: string
-      more?: boolean
-      dropped?: number
-      unavailable?: boolean
-      docs_unfillable?: boolean
-    } | {
-      artifact_type: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-        release?: string
-        files: string[]
-        files_omitted?: number
-        instructions_file: boolean
-        instructions?: string
-        instructions_chars?: number
-        instructions_clipped?: boolean
-        instructions_unavailable?: string
-        viewer_note?: string
-        capabilities: string[]
-        creatable?: boolean
-      }
-      read_of_type_link?: true
-      type_file?: {
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }
-      type_files_read?: Array<{
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }>
-    } | {
-      type_instances: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-    } | {
-      quickstart: {
-        intent: string
-        match?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        match_of?: number
-        ask_first?: boolean
-        types?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }[]
-        types_more?: boolean
-        dashboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        motion_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        whiteboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        types_unavailable?: boolean
-        types_ruled?: boolean
-        types_ambiguous?: boolean
-        types_partial?: boolean
-        types_note?: string
-        types_hooked?: boolean
-        docs_connector?: boolean
-        design_systems?: {
-          type?: string
-          type_url?: string
-          scope: string
-          instances: {
-            title: string
-            url: string
-            description?: string
-            created_at?: string
-            rel?: string
-            audience?: string
-            outsiders_may_have_written?: true
-            default?: string
-          }[]
-          more?: boolean
-          overflow?: boolean
-          dropped?: number
-          unavailable?: boolean
-        }
-        design_systems_note?: string
-        design_systems_off?: boolean
-        design_system?: {
-          url?: string
-          default?: string
-          title?: string
-          store?: boolean
-          docs?: {
-            path: string
-            text: string
-            chars: number
-            clipped?: boolean
-          }[]
-          token_files?: string[]
-          unavailable?: string
-        }
-        design_guidance?: boolean
-        start_kit?: {
-          type?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          system_url?: string
-          system?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          skill_in_result: boolean
-          capabilities_skill: boolean
-          repl_tool?: boolean
-        }
-      }
-    } | {
-      threads_dropped?: boolean
-      thread_filter?: string
-      scoped_dispatch?: boolean
-      foreign?: true
-      cursor?: string
-      outside_org?: boolean
-      page_owns_threads?: boolean
-      names?: {}
-      threads: {
-        id: string
-        created_at?: string
-        resolved: boolean
-        resolved_degraded?: boolean
-        resolved_by_claude?: boolean
-        claude_activated: boolean
-        activated_degraded?: boolean
-        carried?: boolean
-        anchor_path?: string
-        span_quote?: string
-        anchor_file?: string
-        anchor_file_degraded?: boolean
-        anchor_file_sha?: string
-        anchor_moved_at?: string
-        anchor_label?: string
-        anchor_detail?: string
-        anchor_snippet?: string
-        anchor_region?: boolean
-        region_inside?: string[]
-        comments_degraded?: boolean
-        comments: {
-          id: string
-          account: string
-          role?: string
-          text: string
-          created_at?: string
-          sent_to_claude?: boolean
-          sent_to_claude_degraded?: boolean
-          sent_by_viewer?: boolean
-          posted_by_artifact?: boolean
-          awaiting_reply?: boolean
-          presence?: string
-          access?: string
-          outside?: true
-        }[]
-      }[]
-    } | {
-      replied: boolean
-      thread_id: string
-      comment_id?: string
-      replayed?: boolean
-      not_activated?: boolean
-      summon_answered?: boolean
-      summon_foreign?: boolean
-      already_answered?: boolean
-      page_owns_threads?: boolean
-      standing_reply_id?: string
-    } | {
-      thread_resolved: boolean
-      thread_id: string
-      not_activated?: boolean
-      not_authorized?: boolean
-      summon_foreign?: boolean
-      relayed_credential?: boolean
-      page_owns_threads?: boolean
-    } | {
-      watch: {
-        url: string
-        watching: boolean
-        outcome: string
-        reason?: string
-        durable_skip_reason?: string
-        task_id?: string
-        since?: number
-        token_expires_at?: number
-        auto_reply?: string
-        can_edit?: boolean
-        user_turn?: boolean
-        named_by_user?: boolean
-        replies_declined?: boolean
-        rail?: string
-        trigger_id?: string
-        durable_since?: string
-        status?: number
-        detail?: string
-        note?: string
-        events?: string[]
-      }
-    } | {
-      unwatch: {
-        url: string
-        was_watching: boolean
-      }
-    } | {
-      resume_replies: {
-        url: string
-        resumed: boolean
-        outcome: string
-        reason?: string
-        task_id?: string
-        stop_kind?: string
-        in_place?: boolean
-        connecting?: boolean
-      }
-    } | {
-      watches: Array<{
-        url: string
-        task_id: string
-        since: number
-        explicit: boolean
-        connected: boolean
-        connecting?: boolean
-        token_expires_at: number
-        armed_via?: string
-        auto_reply?: string
-        unread_plain_comments?: number
-        summons_awaiting_reply?: number
-        comments_uncounted?: boolean
-        comments_partially_counted?: boolean
-      } | {
-        url: string
-        rail: "durable_wake"
-        trigger_id: string
-        since: string
-        events?: string[]
-        restored?: boolean
-      } | {
-        url: string
-        rail: "live_stopped"
-        since?: number
-        explicit?: boolean
-        armed_via?: string
-        auto_reply: string
-        stop_kind: string
-      }>
-      filter_url?: string
-      arms?: {
-        url: string
-        rail?: string
-        state: string
-        reconnect?: boolean
-        failures?: number
-        max_failures?: number
-        next_in_s?: number
-        last_failure?: string
-        reason?: string
-        detail?: string
-        server_message?: string
-        at?: number
-      }[]
-    } | {
-      db_read: {
-        op: string
-        collection: string
-        doc_id?: string
-        found?: boolean
-        as_level?: string
-        as_level_confirmed?: boolean
-        docs?: {
-          id: string
-          data: {}
-          version?: number
-          updatedAt?: string
-        }[]
-        next_cursor?: string
-        me_id?: string
-        ordered_by?: {
-          field: string
-          limit: number
-        }
-        foreign?: true
-        outside_writer?: true
-        saved?: {
-          dir: string
-          files: {
-            id: string
-            path: string
-            bytes: number
-            compact?: boolean
-            version?: number
-            updatedAt?: string
-          }[]
-          skipped: {
-            id: string
-            reason: string
-          }[]
-        }
-      }
-    } | {
-      db_profiles: {
-        ids: string[]
-        profiles?: {}
-        unavailable?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      as_level?: string
-      as_level_confirmed?: boolean
-      db_write: {
-        op: string
-        collection: string
-        doc_id: string
-        field?: string
-        replace_all?: true
-        version?: number
-        committed: boolean
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-      } | {
-        op: "batch"
-        committed: boolean
-        results: {
-          op: string
-          collection: string
-          doc_id: string
-          field?: string
-          replace_all?: true
-          version?: number
-        }[]
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-        fallback?: "sequential"
-      }
-    } | {
-      room_send: {
-        url: string
-        topic: string
-        delivered: boolean
-        peers?: number
-        reason?: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_upload: {
-        id: string
-        url: string
-        size_bytes: number
-        content_type: string
-        sha256?: string
-        file_name: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_uploads: {
-        url: string
-        results: Array<{
-          file_path: string
-          status: "uploaded"
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-          file_name: string
-        } | {
-          file_path: string
-          status: "failed" | "not_attempted"
-          reason: string
-          message: string
-          may_be_stored?: true
-        }>
-      }
-    } | {
-      asset_list: {
-        url: string
-        assets: {
-          id: string
-          url: string
-          content_type: string
-          size_bytes: number
-          sha256?: string
-          created_at: string
-        }[]
-        usage: {
-          files: number
-          bytes: number
-          max_files: number
-          max_bytes: number
-        }
-        next?: string
-        cowritten?: true
-        outside_writer?: true
-      }
-    } | {
-      asset_read: {
-        id: string
-        path: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        foreign?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_delete: {
-        id: string
-        deleted: boolean
-      }
-    } | {
-      asset_copy: {
-        url: string
-        from_url: string
-        assets: {
-          from_id: string
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-        }[]
-      }
-    } | {
-      file_list: {
-        url: string
-        ver: string
-        files: {
-          path: string
-          content_type: string
-          size_bytes: number
-          sha256: string
-          live?: true
-        }[]
-        can_publish?: boolean
-        owned?: boolean
-        audience?: "owner" | "users" | "org" | "public" | "agent_scoped" | "unknown"
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        narrowed?: true
-        single_page?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-        stored?: {
-          contract: string
-          capabilities?: {}
-        }
-      }
-    } | {
-      file_read: {
-        url?: string
-        title?: string
-        path: string
-        saved_to: string
-        ver: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        content?: string
-        content_scrubbed?: true
-        as_served?: true
-        source?: true
-        live?: true
-        live_verified?: true
-        seq?: number
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      files_read: {
-        url: string
-        title?: string
-        ver: string
-        saved_dir: string
-        files: Array<{
-          path: string
-          saved_to: string
-          size_bytes: number
-          content_type: string
-          sha256: string
-          content?: string
-          content_scrubbed?: true
-          as_served?: true
-          source?: true
-          foreign?: true
-        } | {
-          path: string
-          error: string
-        }>
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      artifact_delete: {
-        url: string
-        deleted: true
-        already_gone?: boolean
-      }
-    } | {
-      pin: {
-        action: "pin" | "unpin"
-        url: string
-        pinned: boolean
-        title?: string
-      }
-    } | {
-      shared: {
-        url: string
-        mode: string
-        access: string
-        read_mode: string
-        added: number
-        editors?: number
-        unchanged?: boolean
-        org_name?: string
-        title?: string
-      }
-    } | {
-      page_versions: {
-        url: string
-        rows: {
-          id: string
-          createdAt?: string
-          current?: true
-        }[]
-        degraded?: true
-        cut?: true
-      }
-    } | {
-      verify: {
-        url: string
-        ver: string
-        state: string
-        entries: unknown[]
-        truncated?: boolean
-        dropped?: number
-        waited?: boolean
-        foreign?: true
-      }
-    } | {
-      preview: {
-        file: string
-        bytes: number
-        widths: number[]
-        themes: string[]
-        shots: {
-          width: number
-          theme: string
-          height?: number
-          pageHeight?: number
-          path?: string
-          base64?: string
-          error?: string
-        }[]
-        issues: {
-          kind: string
-          text: string
-        }[]
-        issuesDropped?: number
-        renderError?: string
-      }
-    } | {
-      emulatorPreview: {
-        file: string
-        outcome: string
-        pictures: {
-          path: string
-          base64?: string
-        }[]
-        marks?: string[]
-        errors?: string[]
-        outline?: string
-        stopped?: string
-      }
-    }
-    ArtifactCheck: {
-      created_from_type: true
-      already_created?: true
-      url: string
-      version: string
-      owned?: boolean
-      path?: string
-      title?: string
-      type: {
-        url: string
-        release: string
-      }
-      own_files: string[]
-      type_files: string[]
-      served_at?: string
-      served_root?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      auto_open?: "at_create" | "after_first_write"
-      warnings?: string[]
-      files_error?: string
-      files_error_kind?: "type_owned_path"
-      provisioned?: {
-        store: string
-        project_id: string
-        file_id?: string
-        node_id?: string
-      }
-      liveSubscription?: string
-      pinned?: boolean
-      instructions?: string
-      instructions_chars?: number
-      instructions_clipped?: boolean
-      instructions_unavailable?: string
-      viewer_note?: string
-      init_references?: {
-        docs: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        unavailable?: {
-          path: string
-          why: string
-        }[]
-      }
-      after_quickstart?: {
-        design_system?: string
-        saved_system?: string
-        saved_system_dir?: string
-        saved_pages_dir?: string
-        not_listed?: boolean
-      }
-      design_systems?: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-      design_systems_note?: string
-      design_system?: {
-        url?: string
-        default?: string
-        title?: string
-        store?: boolean
-        docs?: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        token_files?: string[]
-        unavailable?: string
-      }
-    } | {
-      opened: true
-      url: string
-      artifact_id: string
-      title?: string
-      owned?: boolean
-    } | {
-      url: string
-      path: string
-      artifact_id?: string
-      title?: string
-      version?: string
-      capabilities?: unknown
-      stored?: {
-        contract: string
-        preferredContract?: string
-        capabilities?: {}
-        carried?: boolean
-        read?: string
-      }
-      warnings?: string[]
-      publishesRemaining?: number
-      publishesResetAt?: number
-      contract?: string
-      updated?: boolean
-      owned?: boolean
-      icon?: string
-      faviconSent?: true
-      iconDropped?: true
-      audience?: string
-      folder_audience?: "others" | "unknown"
-      seq?: number
-      unchanged?: true
-      merged_over?: {
-        base: string
-        live?: string
-        changed?: Array<{
-          path: string
-          sha256: string | null
-        }>
-        omitted?: number
-      }
-      liveSubscription?: string
-      verifyGuide?: string
-      editsApplied?: number
-      editsNotWritten?: "write_failed" | "not_writable" | "changed_during_publish" | "hard_linked"
-      seededThread?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      pinned?: boolean
-      /** The Artifact type (and release) this Artifact was created from */
-      type?: {
-        url: string
-        release: string
-        latest?: string
-        blocked?: {
-          to?: string
-          reason: string
-          conflict_count?: number
-          paths?: string[]
-        }
-      }
-      own_files?: string[]
-      type_files?: string[]
-      served_at?: string
-      served_root?: string
-      new_files?: string[]
-      unchanged_files?: string[]
-    } | {
-      artifacts: Array<{
-        title: string
-        url: string
-        favicon?: string
-        updatedAt?: string
-        rel?: "mine" | "shared"
-        external?: true
-        role?: "editor" | "commenter" | "reader" | "viewer"
-        outsidersMayHaveWritten?: true
-        listedKind?: string
-        pinned?: boolean
-      }>
-      truncated?: boolean
-      total?: number
-      total_at_least?: true
-      next_page_token?: string
-      pins_enabled?: boolean
-      scope?: "shared" | "all"
-      external_listed?: true
-    } | {
-      read: {
-        url: string
-        bytes: number
-        code: number
-        codeText: string
-        result: string
-        durationMs: number
-        title?: string
-      }
-      owned?: boolean
-      artifactRead?: {
-        slug: string
-        ver?: string
-        seeded?: false
-      }
-    } | {
-      artifact_types: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-      }[]
-      query?: string
-      more?: boolean
-      dropped?: number
-      unavailable?: boolean
-      docs_unfillable?: boolean
-    } | {
-      artifact_type: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-        release?: string
-        files: string[]
-        files_omitted?: number
-        instructions_file: boolean
-        instructions?: string
-        instructions_chars?: number
-        instructions_clipped?: boolean
-        instructions_unavailable?: string
-        viewer_note?: string
-        capabilities: string[]
-        creatable?: boolean
-      }
-      read_of_type_link?: true
-      type_file?: {
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }
-      type_files_read?: Array<{
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }>
-    } | {
-      type_instances: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-    } | {
-      quickstart: {
-        intent: string
-        match?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        match_of?: number
-        ask_first?: boolean
-        types?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }[]
-        types_more?: boolean
-        dashboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        motion_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        whiteboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        types_unavailable?: boolean
-        types_ruled?: boolean
-        types_ambiguous?: boolean
-        types_partial?: boolean
-        types_note?: string
-        types_hooked?: boolean
-        docs_connector?: boolean
-        design_systems?: {
-          type?: string
-          type_url?: string
-          scope: string
-          instances: {
-            title: string
-            url: string
-            description?: string
-            created_at?: string
-            rel?: string
-            audience?: string
-            outsiders_may_have_written?: true
-            default?: string
-          }[]
-          more?: boolean
-          overflow?: boolean
-          dropped?: number
-          unavailable?: boolean
-        }
-        design_systems_note?: string
-        design_systems_off?: boolean
-        design_system?: {
-          url?: string
-          default?: string
-          title?: string
-          store?: boolean
-          docs?: {
-            path: string
-            text: string
-            chars: number
-            clipped?: boolean
-          }[]
-          token_files?: string[]
-          unavailable?: string
-        }
-        design_guidance?: boolean
-        start_kit?: {
-          type?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          system_url?: string
-          system?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          skill_in_result: boolean
-          capabilities_skill: boolean
-          repl_tool?: boolean
-        }
-      }
-    } | {
-      threads_dropped?: boolean
-      thread_filter?: string
-      scoped_dispatch?: boolean
-      foreign?: true
-      cursor?: string
-      outside_org?: boolean
-      page_owns_threads?: boolean
-      names?: {}
-      threads: {
-        id: string
-        created_at?: string
-        resolved: boolean
-        resolved_degraded?: boolean
-        resolved_by_claude?: boolean
-        claude_activated: boolean
-        activated_degraded?: boolean
-        carried?: boolean
-        anchor_path?: string
-        span_quote?: string
-        anchor_file?: string
-        anchor_file_degraded?: boolean
-        anchor_file_sha?: string
-        anchor_moved_at?: string
-        anchor_label?: string
-        anchor_detail?: string
-        anchor_snippet?: string
-        anchor_region?: boolean
-        region_inside?: string[]
-        comments_degraded?: boolean
-        comments: {
-          id: string
-          account: string
-          role?: string
-          text: string
-          created_at?: string
-          sent_to_claude?: boolean
-          sent_to_claude_degraded?: boolean
-          sent_by_viewer?: boolean
-          posted_by_artifact?: boolean
-          awaiting_reply?: boolean
-          presence?: string
-          access?: string
-          outside?: true
-        }[]
-      }[]
-    } | {
-      replied: boolean
-      thread_id: string
-      comment_id?: string
-      replayed?: boolean
-      not_activated?: boolean
-      summon_answered?: boolean
-      summon_foreign?: boolean
-      already_answered?: boolean
-      page_owns_threads?: boolean
-      standing_reply_id?: string
-    } | {
-      thread_resolved: boolean
-      thread_id: string
-      not_activated?: boolean
-      not_authorized?: boolean
-      summon_foreign?: boolean
-      relayed_credential?: boolean
-      page_owns_threads?: boolean
-    } | {
-      watch: {
-        url: string
-        watching: boolean
-        outcome: string
-        reason?: string
-        durable_skip_reason?: string
-        task_id?: string
-        since?: number
-        token_expires_at?: number
-        auto_reply?: string
-        can_edit?: boolean
-        user_turn?: boolean
-        named_by_user?: boolean
-        replies_declined?: boolean
-        rail?: string
-        trigger_id?: string
-        durable_since?: string
-        status?: number
-        detail?: string
-        note?: string
-        events?: string[]
-      }
-    } | {
-      unwatch: {
-        url: string
-        was_watching: boolean
-      }
-    } | {
-      resume_replies: {
-        url: string
-        resumed: boolean
-        outcome: string
-        reason?: string
-        task_id?: string
-        stop_kind?: string
-        in_place?: boolean
-        connecting?: boolean
-      }
-    } | {
-      watches: Array<{
-        url: string
-        task_id: string
-        since: number
-        explicit: boolean
-        connected: boolean
-        connecting?: boolean
-        token_expires_at: number
-        armed_via?: string
-        auto_reply?: string
-        unread_plain_comments?: number
-        summons_awaiting_reply?: number
-        comments_uncounted?: boolean
-        comments_partially_counted?: boolean
-      } | {
-        url: string
-        rail: "durable_wake"
-        trigger_id: string
-        since: string
-        events?: string[]
-        restored?: boolean
-      } | {
-        url: string
-        rail: "live_stopped"
-        since?: number
-        explicit?: boolean
-        armed_via?: string
-        auto_reply: string
-        stop_kind: string
-      }>
-      filter_url?: string
-      arms?: {
-        url: string
-        rail?: string
-        state: string
-        reconnect?: boolean
-        failures?: number
-        max_failures?: number
-        next_in_s?: number
-        last_failure?: string
-        reason?: string
-        detail?: string
-        server_message?: string
-        at?: number
-      }[]
-    } | {
-      db_read: {
-        op: string
-        collection: string
-        doc_id?: string
-        found?: boolean
-        as_level?: string
-        as_level_confirmed?: boolean
-        docs?: {
-          id: string
-          data: {}
-          version?: number
-          updatedAt?: string
-        }[]
-        next_cursor?: string
-        me_id?: string
-        ordered_by?: {
-          field: string
-          limit: number
-        }
-        foreign?: true
-        outside_writer?: true
-        saved?: {
-          dir: string
-          files: {
-            id: string
-            path: string
-            bytes: number
-            compact?: boolean
-            version?: number
-            updatedAt?: string
-          }[]
-          skipped: {
-            id: string
-            reason: string
-          }[]
-        }
-      }
-    } | {
-      db_profiles: {
-        ids: string[]
-        profiles?: {}
-        unavailable?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      as_level?: string
-      as_level_confirmed?: boolean
-      db_write: {
-        op: string
-        collection: string
-        doc_id: string
-        field?: string
-        replace_all?: true
-        version?: number
-        committed: boolean
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-      } | {
-        op: "batch"
-        committed: boolean
-        results: {
-          op: string
-          collection: string
-          doc_id: string
-          field?: string
-          replace_all?: true
-          version?: number
-        }[]
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-        fallback?: "sequential"
-      }
-    } | {
-      room_send: {
-        url: string
-        topic: string
-        delivered: boolean
-        peers?: number
-        reason?: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_upload: {
-        id: string
-        url: string
-        size_bytes: number
-        content_type: string
-        sha256?: string
-        file_name: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_uploads: {
-        url: string
-        results: Array<{
-          file_path: string
-          status: "uploaded"
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-          file_name: string
-        } | {
-          file_path: string
-          status: "failed" | "not_attempted"
-          reason: string
-          message: string
-          may_be_stored?: true
-        }>
-      }
-    } | {
-      asset_list: {
-        url: string
-        assets: {
-          id: string
-          url: string
-          content_type: string
-          size_bytes: number
-          sha256?: string
-          created_at: string
-        }[]
-        usage: {
-          files: number
-          bytes: number
-          max_files: number
-          max_bytes: number
-        }
-        next?: string
-        cowritten?: true
-        outside_writer?: true
-      }
-    } | {
-      asset_read: {
-        id: string
-        path: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        foreign?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_delete: {
-        id: string
-        deleted: boolean
-      }
-    } | {
-      asset_copy: {
-        url: string
-        from_url: string
-        assets: {
-          from_id: string
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-        }[]
-      }
-    } | {
-      file_list: {
-        url: string
-        ver: string
-        files: {
-          path: string
-          content_type: string
-          size_bytes: number
-          sha256: string
-          live?: true
-        }[]
-        can_publish?: boolean
-        owned?: boolean
-        audience?: "owner" | "users" | "org" | "public" | "agent_scoped" | "unknown"
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        narrowed?: true
-        single_page?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-        stored?: {
-          contract: string
-          capabilities?: {}
-        }
-      }
-    } | {
-      file_read: {
-        url?: string
-        title?: string
-        path: string
-        saved_to: string
-        ver: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        content?: string
-        content_scrubbed?: true
-        as_served?: true
-        source?: true
-        live?: true
-        live_verified?: true
-        seq?: number
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      files_read: {
-        url: string
-        title?: string
-        ver: string
-        saved_dir: string
-        files: Array<{
-          path: string
-          saved_to: string
-          size_bytes: number
-          content_type: string
-          sha256: string
-          content?: string
-          content_scrubbed?: true
-          as_served?: true
-          source?: true
-          foreign?: true
-        } | {
-          path: string
-          error: string
-        }>
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      artifact_delete: {
-        url: string
-        deleted: true
-        already_gone?: boolean
-      }
-    } | {
-      pin: {
-        action: "pin" | "unpin"
-        url: string
-        pinned: boolean
-        title?: string
-      }
-    } | {
-      shared: {
-        url: string
-        mode: string
-        access: string
-        read_mode: string
-        added: number
-        editors?: number
-        unchanged?: boolean
-        org_name?: string
-        title?: string
-      }
-    } | {
-      page_versions: {
-        url: string
-        rows: {
-          id: string
-          createdAt?: string
-          current?: true
-        }[]
-        degraded?: true
-        cut?: true
-      }
-    } | {
-      verify: {
-        url: string
-        ver: string
-        state: string
-        entries: unknown[]
-        truncated?: boolean
-        dropped?: number
-        waited?: boolean
-        foreign?: true
-      }
-    } | {
-      preview: {
-        file: string
-        bytes: number
-        widths: number[]
-        themes: string[]
-        shots: {
-          width: number
-          theme: string
-          height?: number
-          pageHeight?: number
-          path?: string
-          base64?: string
-          error?: string
-        }[]
-        issues: {
-          kind: string
-          text: string
-        }[]
-        issuesDropped?: number
-        renderError?: string
-      }
-    } | {
-      emulatorPreview: {
-        file: string
-        outcome: string
-        pictures: {
-          path: string
-          base64?: string
-        }[]
-        marks?: string[]
-        errors?: string[]
-        outline?: string
-        stopped?: string
-      }
-    }
-    ArtifactComments: {
-      created_from_type: true
-      already_created?: true
-      url: string
-      version: string
-      owned?: boolean
-      path?: string
-      title?: string
-      type: {
-        url: string
-        release: string
-      }
-      own_files: string[]
-      type_files: string[]
-      served_at?: string
-      served_root?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      auto_open?: "at_create" | "after_first_write"
-      warnings?: string[]
-      files_error?: string
-      files_error_kind?: "type_owned_path"
-      provisioned?: {
-        store: string
-        project_id: string
-        file_id?: string
-        node_id?: string
-      }
-      liveSubscription?: string
-      pinned?: boolean
-      instructions?: string
-      instructions_chars?: number
-      instructions_clipped?: boolean
-      instructions_unavailable?: string
-      viewer_note?: string
-      init_references?: {
-        docs: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        unavailable?: {
-          path: string
-          why: string
-        }[]
-      }
-      after_quickstart?: {
-        design_system?: string
-        saved_system?: string
-        saved_system_dir?: string
-        saved_pages_dir?: string
-        not_listed?: boolean
-      }
-      design_systems?: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-      design_systems_note?: string
-      design_system?: {
-        url?: string
-        default?: string
-        title?: string
-        store?: boolean
-        docs?: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        token_files?: string[]
-        unavailable?: string
-      }
-    } | {
-      opened: true
-      url: string
-      artifact_id: string
-      title?: string
-      owned?: boolean
-    } | {
-      url: string
-      path: string
-      artifact_id?: string
-      title?: string
-      version?: string
-      capabilities?: unknown
-      stored?: {
-        contract: string
-        preferredContract?: string
-        capabilities?: {}
-        carried?: boolean
-        read?: string
-      }
-      warnings?: string[]
-      publishesRemaining?: number
-      publishesResetAt?: number
-      contract?: string
-      updated?: boolean
-      owned?: boolean
-      icon?: string
-      faviconSent?: true
-      iconDropped?: true
-      audience?: string
-      folder_audience?: "others" | "unknown"
-      seq?: number
-      unchanged?: true
-      merged_over?: {
-        base: string
-        live?: string
-        changed?: Array<{
-          path: string
-          sha256: string | null
-        }>
-        omitted?: number
-      }
-      liveSubscription?: string
-      verifyGuide?: string
-      editsApplied?: number
-      editsNotWritten?: "write_failed" | "not_writable" | "changed_during_publish" | "hard_linked"
-      seededThread?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      pinned?: boolean
-      /** The Artifact type (and release) this Artifact was created from */
-      type?: {
-        url: string
-        release: string
-        latest?: string
-        blocked?: {
-          to?: string
-          reason: string
-          conflict_count?: number
-          paths?: string[]
-        }
-      }
-      own_files?: string[]
-      type_files?: string[]
-      served_at?: string
-      served_root?: string
-      new_files?: string[]
-      unchanged_files?: string[]
-    } | {
-      artifacts: Array<{
-        title: string
-        url: string
-        favicon?: string
-        updatedAt?: string
-        rel?: "mine" | "shared"
-        external?: true
-        role?: "editor" | "commenter" | "reader" | "viewer"
-        outsidersMayHaveWritten?: true
-        listedKind?: string
-        pinned?: boolean
-      }>
-      truncated?: boolean
-      total?: number
-      total_at_least?: true
-      next_page_token?: string
-      pins_enabled?: boolean
-      scope?: "shared" | "all"
-      external_listed?: true
-    } | {
-      read: {
-        url: string
-        bytes: number
-        code: number
-        codeText: string
-        result: string
-        durationMs: number
-        title?: string
-      }
-      owned?: boolean
-      artifactRead?: {
-        slug: string
-        ver?: string
-        seeded?: false
-      }
-    } | {
-      artifact_types: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-      }[]
-      query?: string
-      more?: boolean
-      dropped?: number
-      unavailable?: boolean
-      docs_unfillable?: boolean
-    } | {
-      artifact_type: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-        release?: string
-        files: string[]
-        files_omitted?: number
-        instructions_file: boolean
-        instructions?: string
-        instructions_chars?: number
-        instructions_clipped?: boolean
-        instructions_unavailable?: string
-        viewer_note?: string
-        capabilities: string[]
-        creatable?: boolean
-      }
-      read_of_type_link?: true
-      type_file?: {
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }
-      type_files_read?: Array<{
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }>
-    } | {
-      type_instances: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-    } | {
-      quickstart: {
-        intent: string
-        match?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        match_of?: number
-        ask_first?: boolean
-        types?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }[]
-        types_more?: boolean
-        dashboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        motion_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        whiteboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        types_unavailable?: boolean
-        types_ruled?: boolean
-        types_ambiguous?: boolean
-        types_partial?: boolean
-        types_note?: string
-        types_hooked?: boolean
-        docs_connector?: boolean
-        design_systems?: {
-          type?: string
-          type_url?: string
-          scope: string
-          instances: {
-            title: string
-            url: string
-            description?: string
-            created_at?: string
-            rel?: string
-            audience?: string
-            outsiders_may_have_written?: true
-            default?: string
-          }[]
-          more?: boolean
-          overflow?: boolean
-          dropped?: number
-          unavailable?: boolean
-        }
-        design_systems_note?: string
-        design_systems_off?: boolean
-        design_system?: {
-          url?: string
-          default?: string
-          title?: string
-          store?: boolean
-          docs?: {
-            path: string
-            text: string
-            chars: number
-            clipped?: boolean
-          }[]
-          token_files?: string[]
-          unavailable?: string
-        }
-        design_guidance?: boolean
-        start_kit?: {
-          type?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          system_url?: string
-          system?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          skill_in_result: boolean
-          capabilities_skill: boolean
-          repl_tool?: boolean
-        }
-      }
-    } | {
-      threads_dropped?: boolean
-      thread_filter?: string
-      scoped_dispatch?: boolean
-      foreign?: true
-      cursor?: string
-      outside_org?: boolean
-      page_owns_threads?: boolean
-      names?: {}
-      threads: {
-        id: string
-        created_at?: string
-        resolved: boolean
-        resolved_degraded?: boolean
-        resolved_by_claude?: boolean
-        claude_activated: boolean
-        activated_degraded?: boolean
-        carried?: boolean
-        anchor_path?: string
-        span_quote?: string
-        anchor_file?: string
-        anchor_file_degraded?: boolean
-        anchor_file_sha?: string
-        anchor_moved_at?: string
-        anchor_label?: string
-        anchor_detail?: string
-        anchor_snippet?: string
-        anchor_region?: boolean
-        region_inside?: string[]
-        comments_degraded?: boolean
-        comments: {
-          id: string
-          account: string
-          role?: string
-          text: string
-          created_at?: string
-          sent_to_claude?: boolean
-          sent_to_claude_degraded?: boolean
-          sent_by_viewer?: boolean
-          posted_by_artifact?: boolean
-          awaiting_reply?: boolean
-          presence?: string
-          access?: string
-          outside?: true
-        }[]
-      }[]
-    } | {
-      replied: boolean
-      thread_id: string
-      comment_id?: string
-      replayed?: boolean
-      not_activated?: boolean
-      summon_answered?: boolean
-      summon_foreign?: boolean
-      already_answered?: boolean
-      page_owns_threads?: boolean
-      standing_reply_id?: string
-    } | {
-      thread_resolved: boolean
-      thread_id: string
-      not_activated?: boolean
-      not_authorized?: boolean
-      summon_foreign?: boolean
-      relayed_credential?: boolean
-      page_owns_threads?: boolean
-    } | {
-      watch: {
-        url: string
-        watching: boolean
-        outcome: string
-        reason?: string
-        durable_skip_reason?: string
-        task_id?: string
-        since?: number
-        token_expires_at?: number
-        auto_reply?: string
-        can_edit?: boolean
-        user_turn?: boolean
-        named_by_user?: boolean
-        replies_declined?: boolean
-        rail?: string
-        trigger_id?: string
-        durable_since?: string
-        status?: number
-        detail?: string
-        note?: string
-        events?: string[]
-      }
-    } | {
-      unwatch: {
-        url: string
-        was_watching: boolean
-      }
-    } | {
-      resume_replies: {
-        url: string
-        resumed: boolean
-        outcome: string
-        reason?: string
-        task_id?: string
-        stop_kind?: string
-        in_place?: boolean
-        connecting?: boolean
-      }
-    } | {
-      watches: Array<{
-        url: string
-        task_id: string
-        since: number
-        explicit: boolean
-        connected: boolean
-        connecting?: boolean
-        token_expires_at: number
-        armed_via?: string
-        auto_reply?: string
-        unread_plain_comments?: number
-        summons_awaiting_reply?: number
-        comments_uncounted?: boolean
-        comments_partially_counted?: boolean
-      } | {
-        url: string
-        rail: "durable_wake"
-        trigger_id: string
-        since: string
-        events?: string[]
-        restored?: boolean
-      } | {
-        url: string
-        rail: "live_stopped"
-        since?: number
-        explicit?: boolean
-        armed_via?: string
-        auto_reply: string
-        stop_kind: string
-      }>
-      filter_url?: string
-      arms?: {
-        url: string
-        rail?: string
-        state: string
-        reconnect?: boolean
-        failures?: number
-        max_failures?: number
-        next_in_s?: number
-        last_failure?: string
-        reason?: string
-        detail?: string
-        server_message?: string
-        at?: number
-      }[]
-    } | {
-      db_read: {
-        op: string
-        collection: string
-        doc_id?: string
-        found?: boolean
-        as_level?: string
-        as_level_confirmed?: boolean
-        docs?: {
-          id: string
-          data: {}
-          version?: number
-          updatedAt?: string
-        }[]
-        next_cursor?: string
-        me_id?: string
-        ordered_by?: {
-          field: string
-          limit: number
-        }
-        foreign?: true
-        outside_writer?: true
-        saved?: {
-          dir: string
-          files: {
-            id: string
-            path: string
-            bytes: number
-            compact?: boolean
-            version?: number
-            updatedAt?: string
-          }[]
-          skipped: {
-            id: string
-            reason: string
-          }[]
-        }
-      }
-    } | {
-      db_profiles: {
-        ids: string[]
-        profiles?: {}
-        unavailable?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      as_level?: string
-      as_level_confirmed?: boolean
-      db_write: {
-        op: string
-        collection: string
-        doc_id: string
-        field?: string
-        replace_all?: true
-        version?: number
-        committed: boolean
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-      } | {
-        op: "batch"
-        committed: boolean
-        results: {
-          op: string
-          collection: string
-          doc_id: string
-          field?: string
-          replace_all?: true
-          version?: number
-        }[]
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-        fallback?: "sequential"
-      }
-    } | {
-      room_send: {
-        url: string
-        topic: string
-        delivered: boolean
-        peers?: number
-        reason?: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_upload: {
-        id: string
-        url: string
-        size_bytes: number
-        content_type: string
-        sha256?: string
-        file_name: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_uploads: {
-        url: string
-        results: Array<{
-          file_path: string
-          status: "uploaded"
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-          file_name: string
-        } | {
-          file_path: string
-          status: "failed" | "not_attempted"
-          reason: string
-          message: string
-          may_be_stored?: true
-        }>
-      }
-    } | {
-      asset_list: {
-        url: string
-        assets: {
-          id: string
-          url: string
-          content_type: string
-          size_bytes: number
-          sha256?: string
-          created_at: string
-        }[]
-        usage: {
-          files: number
-          bytes: number
-          max_files: number
-          max_bytes: number
-        }
-        next?: string
-        cowritten?: true
-        outside_writer?: true
-      }
-    } | {
-      asset_read: {
-        id: string
-        path: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        foreign?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_delete: {
-        id: string
-        deleted: boolean
-      }
-    } | {
-      asset_copy: {
-        url: string
-        from_url: string
-        assets: {
-          from_id: string
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-        }[]
-      }
-    } | {
-      file_list: {
-        url: string
-        ver: string
-        files: {
-          path: string
-          content_type: string
-          size_bytes: number
-          sha256: string
-          live?: true
-        }[]
-        can_publish?: boolean
-        owned?: boolean
-        audience?: "owner" | "users" | "org" | "public" | "agent_scoped" | "unknown"
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        narrowed?: true
-        single_page?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-        stored?: {
-          contract: string
-          capabilities?: {}
-        }
-      }
-    } | {
-      file_read: {
-        url?: string
-        title?: string
-        path: string
-        saved_to: string
-        ver: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        content?: string
-        content_scrubbed?: true
-        as_served?: true
-        source?: true
-        live?: true
-        live_verified?: true
-        seq?: number
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      files_read: {
-        url: string
-        title?: string
-        ver: string
-        saved_dir: string
-        files: Array<{
-          path: string
-          saved_to: string
-          size_bytes: number
-          content_type: string
-          sha256: string
-          content?: string
-          content_scrubbed?: true
-          as_served?: true
-          source?: true
-          foreign?: true
-        } | {
-          path: string
-          error: string
-        }>
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      artifact_delete: {
-        url: string
-        deleted: true
-        already_gone?: boolean
-      }
-    } | {
-      pin: {
-        action: "pin" | "unpin"
-        url: string
-        pinned: boolean
-        title?: string
-      }
-    } | {
-      shared: {
-        url: string
-        mode: string
-        access: string
-        read_mode: string
-        added: number
-        editors?: number
-        unchanged?: boolean
-        org_name?: string
-        title?: string
-      }
-    } | {
-      page_versions: {
-        url: string
-        rows: {
-          id: string
-          createdAt?: string
-          current?: true
-        }[]
-        degraded?: true
-        cut?: true
-      }
-    } | {
-      verify: {
-        url: string
-        ver: string
-        state: string
-        entries: unknown[]
-        truncated?: boolean
-        dropped?: number
-        waited?: boolean
-        foreign?: true
-      }
-    } | {
-      preview: {
-        file: string
-        bytes: number
-        widths: number[]
-        themes: string[]
-        shots: {
-          width: number
-          theme: string
-          height?: number
-          pageHeight?: number
-          path?: string
-          base64?: string
-          error?: string
-        }[]
-        issues: {
-          kind: string
-          text: string
-        }[]
-        issuesDropped?: number
-        renderError?: string
-      }
-    } | {
-      emulatorPreview: {
-        file: string
-        outcome: string
-        pictures: {
-          path: string
-          base64?: string
-        }[]
-        marks?: string[]
-        errors?: string[]
-        outline?: string
-        stopped?: string
-      }
-    }
-    ArtifactData: {
-      created_from_type: true
-      already_created?: true
-      url: string
-      version: string
-      owned?: boolean
-      path?: string
-      title?: string
-      type: {
-        url: string
-        release: string
-      }
-      own_files: string[]
-      type_files: string[]
-      served_at?: string
-      served_root?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      auto_open?: "at_create" | "after_first_write"
-      warnings?: string[]
-      files_error?: string
-      files_error_kind?: "type_owned_path"
-      provisioned?: {
-        store: string
-        project_id: string
-        file_id?: string
-        node_id?: string
-      }
-      liveSubscription?: string
-      pinned?: boolean
-      instructions?: string
-      instructions_chars?: number
-      instructions_clipped?: boolean
-      instructions_unavailable?: string
-      viewer_note?: string
-      init_references?: {
-        docs: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        unavailable?: {
-          path: string
-          why: string
-        }[]
-      }
-      after_quickstart?: {
-        design_system?: string
-        saved_system?: string
-        saved_system_dir?: string
-        saved_pages_dir?: string
-        not_listed?: boolean
-      }
-      design_systems?: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-      design_systems_note?: string
-      design_system?: {
-        url?: string
-        default?: string
-        title?: string
-        store?: boolean
-        docs?: {
-          path: string
-          text: string
-          chars: number
-          clipped?: boolean
-        }[]
-        token_files?: string[]
-        unavailable?: string
-      }
-    } | {
-      opened: true
-      url: string
-      artifact_id: string
-      title?: string
-      owned?: boolean
-    } | {
-      url: string
-      path: string
-      artifact_id?: string
-      title?: string
-      version?: string
-      capabilities?: unknown
-      stored?: {
-        contract: string
-        preferredContract?: string
-        capabilities?: {}
-        carried?: boolean
-        read?: string
-      }
-      warnings?: string[]
-      publishesRemaining?: number
-      publishesResetAt?: number
-      contract?: string
-      updated?: boolean
-      owned?: boolean
-      icon?: string
-      faviconSent?: true
-      iconDropped?: true
-      audience?: string
-      folder_audience?: "others" | "unknown"
-      seq?: number
-      unchanged?: true
-      merged_over?: {
-        base: string
-        live?: string
-        changed?: Array<{
-          path: string
-          sha256: string | null
-        }>
-        omitted?: number
-      }
-      liveSubscription?: string
-      verifyGuide?: string
-      editsApplied?: number
-      editsNotWritten?: "write_failed" | "not_writable" | "changed_during_publish" | "hard_linked"
-      seededThread?: string
-      files_written?: {
-        path: string
-        sha256: string
-      }[]
-      files_removed?: string[]
-      pinned?: boolean
-      /** The Artifact type (and release) this Artifact was created from */
-      type?: {
-        url: string
-        release: string
-        latest?: string
-        blocked?: {
-          to?: string
-          reason: string
-          conflict_count?: number
-          paths?: string[]
-        }
-      }
-      own_files?: string[]
-      type_files?: string[]
-      served_at?: string
-      served_root?: string
-      new_files?: string[]
-      unchanged_files?: string[]
-    } | {
-      artifacts: Array<{
-        title: string
-        url: string
-        favicon?: string
-        updatedAt?: string
-        rel?: "mine" | "shared"
-        external?: true
-        role?: "editor" | "commenter" | "reader" | "viewer"
-        outsidersMayHaveWritten?: true
-        listedKind?: string
-        pinned?: boolean
-      }>
-      truncated?: boolean
-      total?: number
-      total_at_least?: true
-      next_page_token?: string
-      pins_enabled?: boolean
-      scope?: "shared" | "all"
-      external_listed?: true
-    } | {
-      read: {
-        url: string
-        bytes: number
-        code: number
-        codeText: string
-        result: string
-        durationMs: number
-        title?: string
-      }
-      owned?: boolean
-      artifactRead?: {
-        slug: string
-        ver?: string
-        seeded?: false
-      }
-    } | {
-      artifact_types: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-      }[]
-      query?: string
-      more?: boolean
-      dropped?: number
-      unavailable?: boolean
-      docs_unfillable?: boolean
-    } | {
-      artifact_type: {
-        title: string
-        type_url: string
-        description?: string
-        tier?: string
-        third_party?: boolean
-        release?: string
-        files: string[]
-        files_omitted?: number
-        instructions_file: boolean
-        instructions?: string
-        instructions_chars?: number
-        instructions_clipped?: boolean
-        instructions_unavailable?: string
-        viewer_note?: string
-        capabilities: string[]
-        creatable?: boolean
-      }
-      read_of_type_link?: true
-      type_file?: {
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }
-      type_files_read?: Array<{
-        path: string
-        content?: string
-        chars?: number
-        clipped?: boolean
-        unread?: "withheld" | "not_listed" | "not_text" | "too_large" | "unavailable" | "result_full"
-        why?: string
-      }>
-    } | {
-      type_instances: {
-        type?: string
-        type_url?: string
-        scope: string
-        instances: {
-          title: string
-          url: string
-          description?: string
-          created_at?: string
-          rel?: string
-          audience?: string
-          outsiders_may_have_written?: true
-          default?: string
-        }[]
-        more?: boolean
-        overflow?: boolean
-        dropped?: number
-        unavailable?: boolean
-      }
-    } | {
-      quickstart: {
-        intent: string
-        match?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        match_of?: number
-        ask_first?: boolean
-        types?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }[]
-        types_more?: boolean
-        dashboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        motion_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        whiteboard_type?: {
-          title: string
-          type_url: string
-          description?: string
-          tier?: string
-          third_party?: boolean
-        }
-        types_unavailable?: boolean
-        types_ruled?: boolean
-        types_ambiguous?: boolean
-        types_partial?: boolean
-        types_note?: string
-        types_hooked?: boolean
-        docs_connector?: boolean
-        design_systems?: {
-          type?: string
-          type_url?: string
-          scope: string
-          instances: {
-            title: string
-            url: string
-            description?: string
-            created_at?: string
-            rel?: string
-            audience?: string
-            outsiders_may_have_written?: true
-            default?: string
-          }[]
-          more?: boolean
-          overflow?: boolean
-          dropped?: number
-          unavailable?: boolean
-        }
-        design_systems_note?: string
-        design_systems_off?: boolean
-        design_system?: {
-          url?: string
-          default?: string
-          title?: string
-          store?: boolean
-          docs?: {
-            path: string
-            text: string
-            chars: number
-            clipped?: boolean
-          }[]
-          token_files?: string[]
-          unavailable?: string
-        }
-        design_guidance?: boolean
-        start_kit?: {
-          type?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          system_url?: string
-          system?: {
-            dir: string
-            files: {
-              path: string
-              bytes: number
-            }[]
-            skipped: {
-              path: string
-              reason: string
-            }[]
-          }
-          skill_in_result: boolean
-          capabilities_skill: boolean
-          repl_tool?: boolean
-        }
-      }
-    } | {
-      threads_dropped?: boolean
-      thread_filter?: string
-      scoped_dispatch?: boolean
-      foreign?: true
-      cursor?: string
-      outside_org?: boolean
-      page_owns_threads?: boolean
-      names?: {}
-      threads: {
-        id: string
-        created_at?: string
-        resolved: boolean
-        resolved_degraded?: boolean
-        resolved_by_claude?: boolean
-        claude_activated: boolean
-        activated_degraded?: boolean
-        carried?: boolean
-        anchor_path?: string
-        span_quote?: string
-        anchor_file?: string
-        anchor_file_degraded?: boolean
-        anchor_file_sha?: string
-        anchor_moved_at?: string
-        anchor_label?: string
-        anchor_detail?: string
-        anchor_snippet?: string
-        anchor_region?: boolean
-        region_inside?: string[]
-        comments_degraded?: boolean
-        comments: {
-          id: string
-          account: string
-          role?: string
-          text: string
-          created_at?: string
-          sent_to_claude?: boolean
-          sent_to_claude_degraded?: boolean
-          sent_by_viewer?: boolean
-          posted_by_artifact?: boolean
-          awaiting_reply?: boolean
-          presence?: string
-          access?: string
-          outside?: true
-        }[]
-      }[]
-    } | {
-      replied: boolean
-      thread_id: string
-      comment_id?: string
-      replayed?: boolean
-      not_activated?: boolean
-      summon_answered?: boolean
-      summon_foreign?: boolean
-      already_answered?: boolean
-      page_owns_threads?: boolean
-      standing_reply_id?: string
-    } | {
-      thread_resolved: boolean
-      thread_id: string
-      not_activated?: boolean
-      not_authorized?: boolean
-      summon_foreign?: boolean
-      relayed_credential?: boolean
-      page_owns_threads?: boolean
-    } | {
-      watch: {
-        url: string
-        watching: boolean
-        outcome: string
-        reason?: string
-        durable_skip_reason?: string
-        task_id?: string
-        since?: number
-        token_expires_at?: number
-        auto_reply?: string
-        can_edit?: boolean
-        user_turn?: boolean
-        named_by_user?: boolean
-        replies_declined?: boolean
-        rail?: string
-        trigger_id?: string
-        durable_since?: string
-        status?: number
-        detail?: string
-        note?: string
-        events?: string[]
-      }
-    } | {
-      unwatch: {
-        url: string
-        was_watching: boolean
-      }
-    } | {
-      resume_replies: {
-        url: string
-        resumed: boolean
-        outcome: string
-        reason?: string
-        task_id?: string
-        stop_kind?: string
-        in_place?: boolean
-        connecting?: boolean
-      }
-    } | {
-      watches: Array<{
-        url: string
-        task_id: string
-        since: number
-        explicit: boolean
-        connected: boolean
-        connecting?: boolean
-        token_expires_at: number
-        armed_via?: string
-        auto_reply?: string
-        unread_plain_comments?: number
-        summons_awaiting_reply?: number
-        comments_uncounted?: boolean
-        comments_partially_counted?: boolean
-      } | {
-        url: string
-        rail: "durable_wake"
-        trigger_id: string
-        since: string
-        events?: string[]
-        restored?: boolean
-      } | {
-        url: string
-        rail: "live_stopped"
-        since?: number
-        explicit?: boolean
-        armed_via?: string
-        auto_reply: string
-        stop_kind: string
-      }>
-      filter_url?: string
-      arms?: {
-        url: string
-        rail?: string
-        state: string
-        reconnect?: boolean
-        failures?: number
-        max_failures?: number
-        next_in_s?: number
-        last_failure?: string
-        reason?: string
-        detail?: string
-        server_message?: string
-        at?: number
-      }[]
-    } | {
-      db_read: {
-        op: string
-        collection: string
-        doc_id?: string
-        found?: boolean
-        as_level?: string
-        as_level_confirmed?: boolean
-        docs?: {
-          id: string
-          data: {}
-          version?: number
-          updatedAt?: string
-        }[]
-        next_cursor?: string
-        me_id?: string
-        ordered_by?: {
-          field: string
-          limit: number
-        }
-        foreign?: true
-        outside_writer?: true
-        saved?: {
-          dir: string
-          files: {
-            id: string
-            path: string
-            bytes: number
-            compact?: boolean
-            version?: number
-            updatedAt?: string
-          }[]
-          skipped: {
-            id: string
-            reason: string
-          }[]
-        }
-      }
-    } | {
-      db_profiles: {
-        ids: string[]
-        profiles?: {}
-        unavailable?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      as_level?: string
-      as_level_confirmed?: boolean
-      db_write: {
-        op: string
-        collection: string
-        doc_id: string
-        field?: string
-        replace_all?: true
-        version?: number
-        committed: boolean
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-      } | {
-        op: "batch"
-        committed: boolean
-        results: {
-          op: string
-          collection: string
-          doc_id: string
-          field?: string
-          replace_all?: true
-          version?: number
-        }[]
-        usage?: {
-          documents: number
-          max_documents: number
-        }
-        embedded?: {
-          strings: number
-          kb: number
-        }
-        warnings?: string[]
-        fallback?: "sequential"
-      }
-    } | {
-      room_send: {
-        url: string
-        topic: string
-        delivered: boolean
-        peers?: number
-        reason?: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_upload: {
-        id: string
-        url: string
-        size_bytes: number
-        content_type: string
-        sha256?: string
-        file_name: string
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_uploads: {
-        url: string
-        results: Array<{
-          file_path: string
-          status: "uploaded"
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-          file_name: string
-        } | {
-          file_path: string
-          status: "failed" | "not_attempted"
-          reason: string
-          message: string
-          may_be_stored?: true
-        }>
-      }
-    } | {
-      asset_list: {
-        url: string
-        assets: {
-          id: string
-          url: string
-          content_type: string
-          size_bytes: number
-          sha256?: string
-          created_at: string
-        }[]
-        usage: {
-          files: number
-          bytes: number
-          max_files: number
-          max_bytes: number
-        }
-        next?: string
-        cowritten?: true
-        outside_writer?: true
-      }
-    } | {
-      asset_read: {
-        id: string
-        path: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        foreign?: true
-      }
-    } | {
-      written?: {
-        url: string
-      }
-      owned?: boolean
-      asset_delete: {
-        id: string
-        deleted: boolean
-      }
-    } | {
-      asset_copy: {
-        url: string
-        from_url: string
-        assets: {
-          from_id: string
-          id: string
-          url: string
-          size_bytes: number
-          content_type: string
-          sha256?: string
-        }[]
-      }
-    } | {
-      file_list: {
-        url: string
-        ver: string
-        files: {
-          path: string
-          content_type: string
-          size_bytes: number
-          sha256: string
-          live?: true
-        }[]
-        can_publish?: boolean
-        owned?: boolean
-        audience?: "owner" | "users" | "org" | "public" | "agent_scoped" | "unknown"
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        narrowed?: true
-        single_page?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-        stored?: {
-          contract: string
-          capabilities?: {}
-        }
-      }
-    } | {
-      file_read: {
-        url?: string
-        title?: string
-        path: string
-        saved_to: string
-        ver: string
-        size_bytes: number
-        content_type: string
-        sha256: string
-        content?: string
-        content_scrubbed?: true
-        as_served?: true
-        source?: true
-        live?: true
-        live_verified?: true
-        seq?: number
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      files_read: {
-        url: string
-        title?: string
-        ver: string
-        saved_dir: string
-        files: Array<{
-          path: string
-          saved_to: string
-          size_bytes: number
-          content_type: string
-          sha256: string
-          content?: string
-          content_scrubbed?: true
-          as_served?: true
-          source?: true
-          foreign?: true
-        } | {
-          path: string
-          error: string
-        }>
-        cowritten?: true
-        outside_writer?: true
-        public_read?: true
-        from_type?: true
-        type?: {
-          url: string
-          title?: string
-        }
-        foreign?: true
-      }
-    } | {
-      artifact_delete: {
-        url: string
-        deleted: true
-        already_gone?: boolean
-      }
-    } | {
-      pin: {
-        action: "pin" | "unpin"
-        url: string
-        pinned: boolean
-        title?: string
-      }
-    } | {
-      shared: {
-        url: string
-        mode: string
-        access: string
-        read_mode: string
-        added: number
-        editors?: number
-        unchanged?: boolean
-        org_name?: string
-        title?: string
-      }
-    } | {
-      page_versions: {
-        url: string
-        rows: {
-          id: string
-          createdAt?: string
-          current?: true
-        }[]
-        degraded?: true
-        cut?: true
-      }
-    } | {
-      verify: {
-        url: string
-        ver: string
-        state: string
-        entries: unknown[]
-        truncated?: boolean
-        dropped?: number
-        waited?: boolean
-        foreign?: true
-      }
-    } | {
-      preview: {
-        file: string
-        bytes: number
-        widths: number[]
-        themes: string[]
-        shots: {
-          width: number
-          theme: string
-          height?: number
-          pageHeight?: number
-          path?: string
-          base64?: string
-          error?: string
-        }[]
-        issues: {
-          kind: string
-          text: string
-        }[]
-        issuesDropped?: number
-        renderError?: string
-      }
-    } | {
-      emulatorPreview: {
-        file: string
-        outcome: string
-        pictures: {
-          path: string
-          base64?: string
-        }[]
-        marks?: string[]
-        errors?: string[]
-        outline?: string
-        stopped?: string
-      }
-    }
-    AskUserQuestion: {
-      /** The questions that were asked */
-      questions: Array<{
-        /** The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: "Which library should we use for date formatting?" If multiSelect is true, phrase it accordingly, e.g. "Which features do you want to enable?" */
-        question: string
-        /** Very short label displayed as a chip/tag (max 12 chars). Examples: "Auth method", "Library", "Approach". */
-        header: string
-        /** How the user answers. "choice" (the default when omitted): picks from options. "text": a free-text box, no options — for open-ended input. "number": a slider/stepper between min and max — for quantities. */
-        kind?: "choice" | "text" | "number"
-        /** Optional single helper line shown under the question. */
-        description?: string
-        /** Choices for a "choice" question: 2-4 distinct options; with multiSelect false they must be mutually exclusive. Omit for "text" and "number" questions. There should be no 'Other' or 'Skip' option; the form lets the user type their own answer or leave a question unanswered. */
-        options: Array<{
-          /** The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice. */
-          label: string
-          /** Optional: add only when the label alone would be ambiguous. One short line on what choosing it leads to. */
-          description?: string
-          /** Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format. */
-          preview?: string
-        }>
-        /** Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive. */
-        multiSelect: boolean
-        /** "text" questions only: placeholder for the empty text box. */
-        placeholder?: string
-        /** "number" questions only (required there): lowest value. */
-        min?: number
-        /** "number" questions only (required there): highest value. */
-        max?: number
-        /** "number" questions only: increment between values. */
-        step?: number
-        /** "number" questions only: the value the control starts at (within min..max). */
-        defaultValue?: number
-        /** "number" questions only: short unit shown next to the value, e.g. "px", "slides", "%". */
-        unit?: string
-      }>
-      /** The answers provided by the user (question text -> answer string; multi-select answers are comma-separated) */
-      answers: {}
-      /** Freeform text the user typed instead of selecting a structured option */
-      response?: string
-      /** Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text. */
-      annotations?: {}
-      /** Set when the dialog auto-resolved after this many milliseconds of idle (user away from keyboard). Absent on every human-resolved path. */
-      afkTimeoutMs?: number
-      /** Set when the user asked for another round of questions instead of (or after partially) answering. */
-      followUp?: boolean
-    }
-    Bash: {
-      /** The standard output of the command */
-      stdout: string
-      /** The standard error output of the command */
-      stderr: string
-      /** Path to raw output file for large MCP tool outputs */
-      rawOutputPath?: string
-      /** Whether the command was interrupted */
-      interrupted: boolean
-      /** Flag to indicate if stdout contains image data */
-      isImage?: boolean
-      /** ID of the background task if command is running in background */
-      backgroundTaskId?: string
-      /** @internal Path of the background task's output file on the machine that keeps the command, when that is not this process */
-      backgroundOutputPath?: string
-      /** True if the user manually backgrounded the command with Ctrl+B */
-      backgroundedByUser?: boolean
-      /** @internal True if a plugin's turn abort moved the running command to the background */
-      backgroundedByTurnAbort?: boolean
-      /** @internal True if the command was moved to the background so a message queued for the model could reach it */
-      backgroundedToDeliverMessage?: boolean
-      /** @internal True if that message was a subagent's message or report, and the command had run for a minute, or was a person's, and the command waited by sleeping */
-      backgroundedForAgentReport?: true
-      /** Set when the command hit its timeout and was auto-backgrounded; the timeout value in ms */
-      timedOutAfterMs?: number
-      /** @internal True if the async subagent foreground cap shortened the command's timeout */
-      subagentCapApplied?: true
-      /** Model-facing note that the session cwd was not changed by a backgrounded command containing a directory-change builtin (cd/pushd/popd/chdir) */
-      backgroundCwdHint?: string
-      /** True when this backgrounded command is terminated at its caller's final response, so no completion notification can follow (a synchronous subagent's command, or a headless session that takes no further input and is not waiting for background commands); absent when the command survives */
-      backgroundEndsWithFinalResponse?: true
-      /** True when the subagent that owns this backgrounded command parks for its end and is woken by it */
-      backgroundWakesOwner?: true
-      /** Flag to indicate if sandbox mode was overridden */
-      dangerouslyDisableSandbox?: boolean
-      /** Semantic interpretation for non-error exit codes with special meaning */
-      returnCodeInterpretation?: string
-      /** Whether the command is expected to produce no output on success */
-      noOutputExpected?: boolean
-      /** Structured content blocks */
-      structuredContent?: unknown[]
-      /** Path to the persisted full output in tool-results dir (set when output is too large for inline) */
-      persistedOutputPath?: string
-      /** Total size of the output in bytes (set when output is too large for inline) */
-      persistedOutputSize?: number
-      /** @internal True when stdout holds the first part of the persisted output, a line saying that the middle was left out, and then its last lines */
-      stdoutHoldsOutputEnd?: boolean
-      /** @internal Tells the model that the kernel killed a process for lack of memory while the command ran */
-      memoryLimitNote?: string
-      /** @internal One line of advice for the model after a finished command, set by a rule in a feature flag */
-      triggeredNote?: string
-      /** Model-facing note listing readFileState entries whose mtime bumped during this command (set when WRITE_COMMAND_MARKERS matches) */
-      staleReadFileStateHint?: string
-      /** Model-facing system-reminder appended when a gh command reports a GitHub API rate-limit error */
-      ghRateLimitHint?: string
-      /** Structured classification of git/gh operations detected in this command (commit/push/merge/rebase/PR). Client-facing — lets clients render git activity without re-parsing stdout; not surfaced to the model. */
-      gitOperation?: {
-        commit?: {
-          sha: string
-          kind: "committed" | "amended" | "cherry-picked"
-          branch?: string
-        }
-        push?: {
-          branch: string
-        }
-        branch?: {
-          ref: string
-          action: "merged" | "rebased"
-        }
-        pr?: {
-          number: number
-          url?: string
-          action: "created" | "edited" | "merged" | "commented" | "closed" | "reopened" | "ready" | "draft" | "auto-merge-enabled" | "auto-merge-disabled"
-        }
-      }
-      /** @internal Per-file diff of the working-tree changes this command made, for rendering and for PostToolUse Bash hooks (changedFiles: absolute paths of every changed file known, shown or not, at most 200; cut when shorter than files.length + moreFiles); not surfaced to the model. */
-      bashEditDiff?: {
-        files: {
-          filePath: string
-          hunks: {
-            oldStart: number
-            oldLines: number
-            newStart: number
-            newLines: number
-            lines: string[]
-          }[]
-          created?: true
-          deleted?: true
-        }[]
-        moreFiles: number
-        changedFiles?: string[]
-        unavailable?: true
-        skipped?: true
-        shared?: true
-      }
-      /** @internal The image files that went to the model with this result, for rendering. */
-      viewedImagePaths?: string[]
-    }
-    ClaudeDesign: {
-      operation: string
-      content: {}[]
-      isError?: boolean
-    }
-    CronCreate: {
-      id: string
-      humanSchedule: string
-      recurring: boolean
-      durable?: boolean
-      /** Epoch ms of the job's next run, the scheduler's per-job offset included */
-      nextFireAt?: number
-      /** Age at which a recurring job ends; 0 = never */
-      maxAgeMs?: number
-      /** Other session-only one-shot tasks that have yet to fire */
-      otherOneShots?: {
-        id: string
-        humanSchedule: string
-        prompt: string
-      }[]
-    }
-    CronDelete: {
-      id: string
-      endedLoopWakeup?: true
-    }
-    CronList: {
-      jobs: Array<{
-        id: string
-        cron: string
-        humanSchedule: string
-        prompt: string
-        recurring?: boolean
-        durable?: boolean
-        /** Epoch ms of the job's next run, the scheduler's per-job offset included */
-        nextFireAt?: number
-      }>
-    }
-    DesignSync: {
-      method: "list_projects"
-      notice?: string
-      projects: {
-        projectId: string
-        name: string
-        ownerDisplayName?: string
-        isOwned?: boolean
-        updatedAt?: string
-      }[]
-    } | {
-      method: "get_project"
-      notice?: string
-      projectId: string
-      name: string
-      type?: string
-      ownerDisplayName?: string
-      isOwned?: boolean
-      canEdit?: boolean
-      moveState?: "moving" | "moved"
-      movedTo?: string
-      movedToHeldBy?: "you" | "owner" | "someone_else"
-    } | {
-      method: "list_files"
-      notice?: string
-      paths: string[]
-    } | {
-      method: "get_file"
-      notice?: string
-      path: string
-      content: string
-      contentType: string
-      isBase64: boolean
-      truncated: boolean
-    } | {
-      method: "finalize_plan"
-      notice?: string
-      planId: string
-      writes: string[]
-      deletes: string[]
-    } | {
-      method: "write_files"
-      notice?: string
-      written: number
-    } | {
-      method: "delete_files"
-      notice?: string
-      deleted: number
-    } | {
-      method: "register_assets"
-      notice?: string
-      registered: number
-    } | {
-      method: "unregister_assets"
-      notice?: string
-      unregistered: number
-    } | {
-      method: "create_project"
-      notice?: string
-      projectId: string
-      name: string
-    } | {
-      method: "report_validate"
-      notice?: string
-    }
-    Edit: {
-      /** The file path that was edited */
-      filePath: string
-      /** The original string that was replaced */
-      oldString: string
-      /** The new string that replaced it */
-      newString: string
-      /** The original file contents before editing */
-      originalFile: string | null
-      /** Diff patch showing the changes */
-      structuredPatch: {
-        oldStart: number
-        oldLines: number
-        newStart: number
-        newLines: number
-        lines: string[]
-      }[]
-      /** Whether the user modified the proposed changes */
-      userModified: boolean
-      /** Whether all occurrences were replaced */
-      replaceAll: boolean
-      gitDiff?: {
-        filename: string
-        status: "modified" | "added"
-        additions: number
-        deletions: number
-        changes: number
-        patch: string
-        /** GitHub owner/repo when available */
-        repository?: string | null
-      }
-      /** True when the edit was held for the machine owner to review instead of written; the file is unchanged */
-      staged?: boolean
-      /** @internal Which message a staged result gave (see stagedResultWording); absent unless staged */
-      stagedWording?: "review" | "card" | "cloud" | "linked" | "policy"
-    }
-    "enable__mcp__claude-in-chrome": {
-      message: string
-    }
-    "enable__mcp__remote-devices__Claude_Browser": {
-      message: string
-    }
-    "enable__mcp__remote-devices__computer": {
-      message: string
-    }
-    EndConversation: {
-      ended: boolean
-      message: string
-    }
-    EnterPlanMode: {
-      /** Confirmation that plan mode was entered */
-      message: string
-    }
-    EnterWorktree: {
-      worktreePath: string
-      worktreeBranch?: string
-      message: string
-      /** @internal Told to the model and shown to the person where the sandbox stays on only through this move, or where commands are refused after it. */
-      sandboxNote?: string
-    }
-    ExitPlanMode: {
-      /** The plan that was presented to the user */
-      plan: string | null
-      isAgent: boolean
-      /** The file path where the plan was saved */
-      filePath?: string
-      /** Whether the Agent tool is available in the current context */
-      hasTaskTool?: boolean
-      /** True when the user edited the plan (CCR web UI or Ctrl+G); determines whether the plan is echoed back in tool_result */
-      planWasEdited?: boolean
-      /** When true, the teammate has sent a plan approval request to the team leader */
-      awaitingLeaderApproval?: boolean
-      /** Unique identifier for the plan approval request */
-      requestId?: string
-    }
-    ExitWorktree: {
-      action: "keep" | "remove"
-      originalCwd: string
-      worktreePath: string
-      worktreeBranch?: string
-      tmuxSessionName?: string
-      discardedFiles?: number
-      discardedCommits?: number
-      /** @internal Where the session's cwd ended up: originalCwd, or a fallback when it was gone or led outside what the launch gave. */
-      restoredCwd?: string
-      /** @internal originalCwd was gone (or a network path the session will not touch), so restoredCwd is a fallback directory. */
-      originalCwdMissing?: boolean
-      message: string
-      /** @internal What the mod that removed the worktree said of getting the work back. */
-      releaseNote?: string
-      /** @internal Told to the model and shown to the person where the sandbox stays on only through this move, or where commands are refused after it. */
-      sandboxNote?: string
-    }
-    FetchInboxMessage: {
-      ok: boolean
-      file_id?: string
-      message_id?: string
-      enveloped_text?: string
-      body?: string
-      sender_display?: string
-      sender_kind?: string
-      source?: string
-      slack_permalink?: string
-      received_at?: string
-      attachments_prefix?: string
-      reason?: string
-    }
-    GetGoal: {
-      /** The goal condition, or null when no goal is active */
-      condition: string | null
-      /** The evaluator's last reason the goal isn't met */
-      lastReason?: string
-      /** Whether the goal is paused until the user's next message */
-      paused?: boolean
-    }
-    GetTask: {
-      taskId: string
-      statusMessage: string
-      createdAt: string
-      lastUpdatedAt: string
-      status: "working"
-    } | {
-      taskId: string
-      statusMessage: string
-      createdAt: string
-      lastUpdatedAt: string
-      status: "completed"
-      result: {
-        content: Array<{
-          type: "text"
-          text: string
-        } | {
-          type: "image"
-          source: {
-            type: "base64"
-            media_type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-            data: string
-          }
-        }>
-        isError: boolean
-      }
-    } | {
-      taskId: string
-      statusMessage: string
-      createdAt: string
-      lastUpdatedAt: string
-      status: "failed"
-      error: {
-        code: number
-        message: string
-      }
-    } | {
-      taskId: string
-      statusMessage: string
-      createdAt: string
-      lastUpdatedAt: string
-      status: "cancelled"
-    }
-    ListAgents: {
-      /** Formatted list of reachable agents */
-      listing: string
-      sections?: {
-        kind: string
-        total: number
-        rows: {
-          name?: string
-          ref?: string
-          id?: string
-          type?: string
-          status?: string
-        }[]
-      }[]
-      notes?: {
-        kind: string
-        text: string
-      }[]
-    }
-    ListConnectors: {
-      connectors: {
-        name?: string
-      }[]
-      opt_in_required?: true
-      message?: string
-    }
-    ListMcpResourcesTool: Array<{
-      /** Resource URI */
-      uri: string
-      /** Resource name */
-      name: string
-      /** MIME type of the resource */
-      mimeType?: string
-      /** Resource description */
-      description?: string
-      /** Server that provides this resource */
-      server: string
-    }>
-    ListPlugins: {
-      results: Array<{
-        id: string
-        name: string
-        display_name?: string | null
-        description?: string | null
-        enabled?: boolean | null
-        presents_as?: string | null
-        installation_preference?: string | null
-      }>
-      note?: string
-    }
-    ListSkills: {
-      results: Array<{
-        id: string
-        name: string
-        display_name?: string | null
-        description?: string | null
-        enabled?: boolean | null
-        presents_as?: string | null
-        installation_preference?: string | null
-      }>
-      note?: string
-    }
-    LSP: {
-      /** The LSP operation that was performed */
-      operation: "goToDefinition" | "findReferences" | "hover" | "documentSymbol" | "workspaceSymbol" | "goToImplementation" | "prepareCallHierarchy" | "incomingCalls" | "outgoingCalls"
-      /** The formatted result of the LSP operation */
-      result: string
-      /** The file path the operation was performed on */
-      filePath: string
-      /** Number of results (definitions, references, symbols) */
-      resultCount?: number
-      /** Number of files containing results */
-      fileCount?: number
-    }
-    McpTaskCheck: {
-      /** What came of the call */
-      message: string
-      isError: boolean
-    }
-    McpTaskResumePolling: {
-      /** What came of the call */
-      message: string
-      isError: boolean
-    }
-    McpTaskShowQuestion: {
-      /** What came of the call */
-      message: string
-      isError: boolean
-    }
-    memory_list: {
-      outcome: "ok" | "refused" | "failed"
-      store_kind?: "personal" | "project"
-      entries?: {
-        path: string
-        bytes?: number
-        updatedAt?: string
-      }[]
-      remaining?: number
-      stores?: {
-        id: string
-        description: string
-        writable: boolean
-        index: string
-      }[]
-      reason?: string
-      message?: string
-    }
-    memory_read: {
-      outcome: "ok" | "not_found" | "refused" | "failed"
-      path: string
-      store_kind?: "personal" | "project"
-      content?: string
-      updatedAt?: string
-      version?: string
-      reason?: string
-      message?: string
-    }
-    memory_write: {
-      outcome: "ok" | "conflict" | "missing" | "refused" | "failed"
-      path: string
-      store_kind?: "personal" | "project"
-      version?: string
-      bytes?: number
-      content?: string
-      op?: "created" | "updated"
-      currentVersion?: string
-      currentContent?: string
-      reason?: string
-      message?: string
-    }
-    Monitor: {
-      /** ID of the background monitor task. */
-      taskId: string
-      /** Timeout deadline in milliseconds (0 when persistent). */
-      timeoutMs: number
-      /** No timeout — runs until TaskStop or session end. */
-      persistent?: boolean
-      /** True when the command ran in the sandbox only because its permission check relied on the sandbox; the settings would otherwise have exempted it. */
-      keptInSandboxByCheck?: boolean
-    }
-    NotebookEdit: {
-      /** The new source code that was written to the cell */
-      new_source: string
-      /** The previous cell source (replace/delete only). Enables cell-relative diff rendering without re-reading the notebook. */
-      old_source?: string
-      /** The ID of the cell that was edited */
-      cell_id?: string
-      /** The type of the cell */
-      cell_type: "code" | "markdown"
-      /** The programming language of the notebook */
-      language: string
-      /** The edit mode that was used */
-      edit_mode: string
-      /** Error message if the operation failed */
-      error?: string
-      /** The path to the notebook file */
-      notebook_path: string
-      /** The original notebook content before modification */
-      original_file: string
-      /** The updated notebook content after modification */
-      updated_file: string
-    }
-    OfferChromeSetup: {
-      outcome: "connected" | "not_now" | "no_attempt_yet"
-    }
-    PauseGoal: {
-      /** The goal that was paused */
-      condition: string
-    }
-    Poll: {
-      /** Rendered event envelopes, or "(no pending events)" */
-      content: string
-      /** Number of events delivered in this result */
-      eventCount: number
-      /** Wake events still queued after this chunk; they follow in the next delivery */
-      remainingWakeCount: number
-      /** Each delivered event's images and documents, 1:1 with the events. Absent when none has any */
-      media?: Array<Array<{
-        type: "image"
-        source: {
-          type: "base64"
-          media_type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-          data: string
-        }
-      } | {
-        type: "document"
-        source: {
-          type: "base64"
-          media_type: "application/pdf"
-          data: string
-        }
-      }>>
-      toolsUsed?: string[]
-      provenance?: Array<{
-        authority: "human-principal" | "human-other" | "peer-agent" | "world-event"
-        senderId?: string
-        senderText?: string
-      } | null>
-      declared?: Array<{
-        kind: string
-        at: string
-        fields: {}
-      } | null>
-      rows?: Array<string | null>
-    }
-    Projects: {
-      method: "project_info"
-      notice?: string
-      local_file?: string
-      name: string
-      description: string
-      instructions: string
-      docs: Array<{
-        path: string
-        created_at: string | null
-      }>
-      files?: Array<{
-        path: string
-        file_kind: string
-        created_at: string | null
-      }>
-      sync_sources?: Array<{
-        type: string | null
-        config: {}
-      }>
-      knowledge: {
-        knowledge_size: number
-        max_knowledge_size: number
-      }
-    } | {
-      method: "project_read"
-      notice?: string
-      path: string
-      /** @internal Lowercase hex SHA-256 of the UTF-8 bytes of a text doc's whole text; never on a project_read that delivered only part of the doc. Set where docVersionsOffered; also, while tengu_lovely_rain is on, on a project_read that saved the whole text to a file, and on a project_write by local_path in a conversation (not a script's inner call); always on a project_write with edits. A later checked write by path looks for this hash. */
-      version?: string
-      file_kind?: string
-      content?: string
-      local_file?: string
-      /** @internal Size in UTF-8 bytes of the document's whole text. Set only when the text is in local_file and project_read had a token limit on inline text. */
-      size_bytes?: number
-      created_at: string | null
-    } | {
-      method: "project_search"
-      notice?: string
-      rag: boolean
-      hits?: {
-        name?: string
-        doc_uuid?: string
-        text?: string
-        image_attached?: boolean
-        page?: number
-      }[]
-      /** @internal Page images for the hits, sent to the model as image blocks after the JSON. Absent when there are none. stripForStorage removes it before the result is stored or sent to SDK clients. */
-      images?: Array<{
-        content_id: string
-        page?: number
-        media_type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-        data: string
-      }>
-      docs?: string[]
-    } | {
-      method: "project_write"
-      notice?: string
-      path: string
-      doc_uuid: string
-      /** @internal Lowercase hex SHA-256 of the UTF-8 bytes of a text doc's whole text; never on a project_read that delivered only part of the doc. Set where docVersionsOffered; also, while tengu_lovely_rain is on, on a project_read that saved the whole text to a file, and on a project_write by local_path in a conversation (not a script's inner call); always on a project_write with edits. A later checked write by path looks for this hash. */
-      version?: string
-      replaced: boolean
-      present_to_user?: boolean
-      local_path?: string
-    } | {
-      method: "project_delete"
-      notice?: string
-      path: string
-      deleted: boolean
-    } | {
-      method: "project_memory_list"
-      notice?: string
-      files: Array<{
-        path: string
-        size_bytes: number
-        updated_at: string | null
-        truncated: boolean
-      }>
-      truncated: boolean
-    } | {
-      method: "project_memory_read"
-      notice?: string
-      path: string
-      content?: string
-      local_file?: string
-      size_bytes: number
-      updated_at: string | null
-      truncated: boolean
-    }
-    propose_skills: {
-      /** Number of proposals shown on the review card */
-      proposalCount: number
-    }
-    PublishPlugin: {
-      state: "published" | "in-review" | "publishing" | "on-shelf" | "refused"
-      refusal?: string
-      lines: string[]
-    }
-    PushNotification: {
-      message: string
-      pushSent?: boolean
-      localSent?: boolean
-      disabledReason?: "config_off" | "user_present" | "no_transport"
-      /** ISO timestamp captured at tool execution on the emitting process. Optional — resumed sessions replay pre-sentAt outputs verbatim. */
-      sentAt?: string
-    }
-    Read: {
-      type: "text"
-      file: {
-        /** The path to the file that was read */
-        filePath: string
-        /** The content of the file */
-        content: string
-        /** Number of lines in the returned content */
-        numLines: number
-        /** The starting line number */
-        startLine: number
-        /** Total number of lines in the file */
-        totalLines: number
-        /** True when a whole-file read was auto-paginated because it exceeded the token cap (the content is a partial first page). A programmatic signal for internal consumers; survives output reconstruction (unlike the render-time banner). */
-        truncatedByTokenCap?: boolean
-      }
-      /** Set when this Read completed a saved Artifact source file: the Artifact and the version of it that now counts as viewed. */
-      artifactRead?: {
-        slug: string
-        ver: string
-      }
-    } | {
-      type: "image"
-      file: {
-        /** Base64-encoded image data */
-        base64: string
-        /** The MIME type of the image */
-        type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-        /** Original file size in bytes */
-        originalSize: number
-        /** Image dimension info for coordinate mapping */
-        dimensions?: {
-          /** Original image width in pixels */
-          originalWidth?: number
-          /** Original image height in pixels */
-          originalHeight?: number
-          /** Displayed image width in pixels (after resizing) */
-          displayWidth?: number
-          /** Displayed image height in pixels (after resizing) */
-          displayHeight?: number
-        }
-      }
-    } | {
-      type: "notebook"
-      file: {
-        /** The path to the notebook file */
-        filePath: string
-        /** Array of notebook cells */
-        cells: unknown[]
-      }
-    } | {
-      type: "pdf"
-      file: {
-        /** The path to the PDF file */
-        filePath: string
-        /** Base64-encoded PDF data */
-        base64: string
-        /** Original file size in bytes */
-        originalSize: number
-      }
-    } | {
-      type: "parts"
-      file: {
-        /** The path to the PDF file */
-        filePath: string
-        /** Original file size in bytes */
-        originalSize: number
-        /** Number of pages extracted */
-        count: number
-        /** Directory containing extracted page images */
-        outputDir: string
-      }
-      /** Document page number of the first extracted page (1 when no range was requested); labels the page images in the model-facing tool_result */
-      firstPage?: number
-      /** @internal Number of pages in the document. Set only when the call named no page range and the PDF was too long to read whole, so only its first pages were extracted */
-      totalPages?: number
-      /** Extracted page images, in page order. Present only transiently in-process: the page image bytes are delivered solely as image blocks in the model-facing tool_result content and are not retained on the tool_use_result, so this key is absent on the emitted/persisted result */
-      pages?: Array<{
-        /** Base64-encoded page image; empty when the page could not be processed */
-        base64: string
-        /** The MIME type of the image */
-        mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-        /** Why the page could not be processed as an image; set only when base64 is empty */
-        error?: string
-        /** @internal The page's text layer. Set only when the call named no page range and the PDF was too large to read whole */
-        text?: string
-      }>
-    }
-    ReadMcpResourceDirTool: {
-      /** Direct children of the directory resource. Subdirectories appear with mimeType "inode/directory". */
-      resources: Array<{
-        /** Child resource URI */
-        uri: string
-        /** Child resource name */
-        name: string
-        /** Child MIME type */
-        mimeType?: string
-      }>
-      /** Human-readable error when the server could not list the directory */
-      error?: string
-    }
-    ReadMcpResourceTool: {
-      contents: Array<{
-        /** Resource URI */
-        uri: string
-        /** MIME type of the content */
-        mimeType?: string
-        /** Text content of the resource */
-        text?: string
-        /** Path where binary blob content was saved */
-        blobSavedTo?: string
-      }>
-      /** Human-readable error when the server could not read the resource */
-      error?: string
-    }
-    ReadNotifications: {
-      notifications: Array<{
-        /** Server-assigned stable id — the dedup key across redeliveries. */
-        notification_id: string
-        /** Server-attested source token: "github_webhook" | "trigger_fire" | "mcp_send_message" (open set; unknown well-formed tokens pass through verbatim, off-grammar values coerce to "unknown"). */
-        origin: string
-        /** RFC3339 timestamp of when the backend queued it. */
-        queued_at: string
-        /** Verbatim notification body. */
-        content: string
-        /** RFC3339 timestamp, by this machine's clock, of when the notification reached this session's queue. Missing from results saved before this field existed. */
-        arrived_at?: string
-      }>
-      /** Notifications still queued after this drain (drains are size-budgeted); call the tool again to read them. */
-      remaining: number
-      /** RFC3339 timestamp, by this machine's clock, of when this call read the queue. Missing from results saved before this field existed. */
-      read_at?: string
-    }
-    ReadWidgetContext: {
-      /** The views' shared text and images, or a note. */
-      blocks: Array<{
-        type: "text"
-        text: string
-      } | {
-        type: "image"
-        source: {
-          type: "base64"
-          media_type: "image/png" | "image/jpeg" | "image/gif" | "image/webp"
-          data: string
-        }
-      }>
-      isError: boolean
-    }
-    RemoteTrigger: {
-      status: number
-      json: string
-      summary?: string
-    }
-    REPL: {
-      /** The code that was executed */
-      code: string
-      /** Return value from the code execution */
-      result?: unknown
-      /** What the script logged (self.log; console.log outside REPL mode) */
-      stdout: string
-      /** Captured console.error output */
-      stderr: string
-      /** Error message if execution failed */
-      error?: string
-      /** Set when the user stopped the script: 'user' for Esc or a Stop from another client, 'refusal' for a No on one of its permission prompts. The error field then gives each tool call's state at the stop: finished, failed, declined, or still running. After the first 30 calls, the rest are counted by state and tool name. */
-      stoppedBy?: "user" | "refusal"
-      /** True when this Output carries no execution output: the receipt of an async eval (its outcome arrives in a poll event), a refusal at the cap on unsettled evals, or an eval that was cancelled before it ran */
-      asyncDispatched?: boolean
-      /** Set when the eval was cancelled before its script ran: 'person' when the turn was cut (usually by a person's Esc or Stop), 'other' when a script, a TaskStop call or Claude Code cancelled it. The error field then holds the text written for the model */
-      neverRan?: "person" | "other"
-      /** @internal Set for some errors that Claude Code wrote for the model. `text` is a short line shown to people instead of `replaces`, the line the error would otherwise show. If the error no longer shows `replaces`, for example because a PostToolUse hook rewrote it, the error's own line is shown */
-      plainErrorLine?: {
-        text: string
-        replaces: string
-      }
-      /** @internal True when a plugin's turn abort made this call return its receipt early while the script kept running; resume treats a transcript that ends on it as a finished turn (conversationRecovery.ts) */
-      keptByTurnAbort?: boolean
-      /** The eval's number on the async lane. On a result, the script ended inside the settle window, and its late output arrives under this number. On a receipt, its settle arrives under this number, or a lost event after a process exit (lostEvals.ts). On a batch of late output (late is true), the number of the eval whose script logged it */
-      evalId?: number
-      /** How long the script ran, in milliseconds (async lane) */
-      ms?: number
-      /** @internal True when this Output carries only an async eval's late output: stdout is the lines the script logged after its settle, delivered as one batch to the PostToolUse hooks before it reaches the model. Never set on a settle or a result */
-      late?: boolean
-      /** Images returned by inner Read and MCP tool calls — surfaced as image content blocks */
-      images?: {
-        base64: string
-        mediaType: string
-      }[]
-      /** Count of images from inner tool calls dropped by the per-result image cap; surfaced as a note in the tool_result */
-      imagesOmitted?: number
-      /** Note for images of inner Reads that are left out because their files were shown often and have not changed; surfaced in the tool_result */
-      imagesRefused?: string
-      /** @internal Set when a part of this output is too long to show whole: the note that names the file with the uncut text; surfaced in the tool_result */
-      uncutOutputNote?: string
-      /** Note on the calls that were refused while the script ran, with each refusal's text, on a script that did not throw; a part of its own in the tool_result */
-      refusedCalls?: string
-      /** Pages of inner page-range Reads that could not be processed as an image; surfaced as one note each in the tool_result */
-      imagePagesFailed?: {
-        page: number
-        file?: string
-        error?: string
-      }[]
-      /** Count of failed-page notes dropped by the per-result note cap; surfaced as a note in the tool_result */
-      imagePagesFailedOmitted?: number
-      /** PDFs returned by inner Read calls — surfaced as document content blocks */
-      documents?: {
-        base64: string
-      }[]
-      /** Count of inner-Read PDFs dropped by the per-result document cap; surfaced as a note in the tool_result */
-      documentsOmitted?: number
-      /** The text of each ReadNotifications call the script made, as a direct call's result has it, whole; the first parts of the tool_result */
-      notifications?: string[]
-      /** The tools the script called, those its calls' results say their work called and, in the main conversation, the others the session recorded, whose names this conversation's prompt did not yet carry: a synchronous result's first line, or the first child of its <repl-output>, names them (an async settle's delivery names them instead) */
-      toolsUsed?: string[]
-      /** @internal True where the conversation's recorded description says that every &, < and > of output is escaped (escapeForm.ts), so output keeps that form */
-      fullEscape?: true
-      /** Provenance markers of what this script, or an earlier one whose variables it can read, got from its tool calls. They go ahead of the output, after the tools line, in the tool_result or, for a background script, in its event. */
-      carriedMarkers?: string[]
-    }
-    ReportFindings: {
-      /** Number of findings reported */
-      count: number
-      /** Effort level the review ran at */
-      level?: "low" | "medium" | "high" | "xhigh" | "max"
-      /** Echoed for the result body */
-      findings: Array<{
-        /** Repo-relative path of the file the finding is in */
-        file: string
-        /** 1-indexed line the finding anchors to */
-        line?: number
-        /** Statement of the defect */
-        summary: string
-        /** Compressed label for compact UI (≤60 chars): the claim alone, no rationale or consequence clause */
-        short_summary?: string
-        /** Concrete inputs/state → wrong output/crash */
-        failure_scenario: string
-        /** Short kebab-case slug of the finding type, e.g. "correctness", "simplification", "efficiency", "test-coverage" */
-        category?: string
-        /** Set when the review instructions ask for it. important: a bug the change adds or makes worse; pre_existing: a bug that was there before the change; nit: a minor issue */
-        severity?: "important" | "pre_existing" | "nit"
-        /** Set when a verify pass ran; absent on inline-only reviews */
-        verdict?: "CONFIRMED" | "PLAUSIBLE"
-        /** Set ONLY when re-reporting after applying fixes: what happened to this finding */
-        outcome?: "fixed" | "skipped" | "no_change_needed"
-      }>
-    }
-    request_computer: {
-      message: string
-    }
-    ScheduleWakeup: {
-      /** Epoch ms timestamp when the next wakeup will fire */
-      scheduledFor: number
-      /** Actual delay used after clamping to runtime bounds */
-      clampedDelaySeconds: number
-      /** True if the requested delaySeconds was outside [60, 3600] */
-      wasClamped: boolean
-      /** True when the model ended the loop via `stop: true` */
-      stopped?: boolean
-      /** How many pending dynamic-loop wakeups stop:true cancelled. 0 means nothing was pending — a recurring /loop cron is not cancelled by stop:true. */
-      cancelledWakeups?: number
-    }
-    SearchMcpRegistry: {
-      results: {
-        name?: string
-      }[]
-      opt_in_required?: true
-      message?: string
-    }
-    SearchPlugins: {
-      results: Array<{
-        id: string
-        name: string
-        display_name?: string | null
-        description?: string | null
-        enabled?: boolean | null
-        presents_as?: string | null
-        installation_preference?: string | null
-      }>
-      note?: string
-    }
-    SearchSkills: {
-      results: Array<{
-        id: string
-        name: string
-        display_name?: string | null
-        description?: string | null
-        enabled?: boolean | null
-        presents_as?: string | null
-        installation_preference?: string | null
-      }>
-      note?: string
-    }
-    SendFeedback: {
-      success: boolean
-      message: string
-    }
-    SendFile: {
-      success: boolean
-      message: string
-      msg_id?: string
-      /** Per-file transfer outcome */
-      files: {
-        path: string
-        size?: number
-        sha256?: string
-        file_uuid?: string
-        error?: string
-      }[]
-    }
-    SendMessage: unknown
-    SendToProject: {
-      /** Whether the call went through: a project was created (mode 'new') or the existing project was reached (mode 'existing'; savedToMemory and handedOff say what landed there). False means nothing was created or sent; see reason and mayExist. */
-      created: boolean
-      reason?: string
-      mayExist?: boolean
-      projectId?: string
-      projectName?: string
-      projectUrl?: string
-      attachedRepo?: string | null
-      appInstallPending?: boolean
-      mode?: "new" | "existing"
-      savedToMemory?: boolean
-      memoryOmitted?: boolean
-      handedOff?: boolean
-      setupSubmitted?: boolean
-      setupUncertain?: boolean
-      threadsOnCard?: number
-      message?: "sent" | "uncertain" | "not_sent" | null
-      openedInBrowser?: boolean
-      browserOpenPending?: boolean
-      notes?: string[]
-    }
-    SendToProjectContext: {
-      /** delivered: context holds what the command read. already_delivered: an earlier call in this run returned it. nothing_read: the run sends one message and read no context. no_run: no /send-to-project run of the user’s waits in this turn. */
-      status: "delivered" | "already_delivered" | "nothing_read" | "no_run"
-      context?: string
-    }
-    SendUserFile: {
-      caption?: string
-      display?: "render" | "attach"
-      /** Resolved file metadata */
-      attachments: {
-        path: string
-        size: number
-        isImage: boolean
-        file_uuid?: string
-        media_type?: string
-        pathValidated?: boolean
-        upload_error?: string
-        upload_error_code?: string
-        upload_suspected_limit_bytes?: number
-        scaled?: {
-          width: number
-          height: number
-          original_width: number
-          original_height: number
-        }
-        thumbnail?: {
-          width: number
-          height: number
-        }
-        project_path?: string
-        partial_error?: string
-        opens_by_path?: boolean
-      }[]
-      rendered_locally?: boolean
-    }
-    SendUserMessage: {
-      /** The message */
-      message: string
-      /** Resolved attachment metadata */
-      attachments?: {
-        path: string
-        size: number
-        isImage: boolean
-        file_uuid?: string
-        media_type?: string
-        pathValidated?: boolean
-        upload_error?: string
-        upload_error_code?: string
-        upload_suspected_limit_bytes?: number
-        scaled?: {
-          width: number
-          height: number
-          original_width: number
-          original_height: number
-        }
-        thumbnail?: {
-          width: number
-          height: number
-        }
-      }[]
-      /** ISO timestamp captured at tool execution on the emitting process. Optional — resumed sessions replay pre-sentAt outputs verbatim. */
-      sentAt?: string
-      rendered_locally?: boolean
-    }
-    SetGoal: {
-      /** The condition shown to the user for approval, or set directly */
-      condition: string
-      /** Whether the user was asked for approval (true) or the goal was set directly (false) */
-      askUser: boolean
-    }
-    ShareOnboardingGuide: {
-      status: "created" | "updated" | "deleted" | "has_existing" | "unavailable"
-      share_url?: string
-      short_code?: string
-      message: string
-    }
-    ShowOnboardingRolePicker: {
-      role?: string
-      dismissed?: boolean
-    }
-    Skill: {
-      /** Whether the skill is valid */
-      success: boolean
-      /** The name of the skill */
-      commandName: string
-      /** Tools allowed by this skill */
-      allowedTools?: string[]
-      /** Resolved model the skill turn runs on when a frontmatter model override took effect; omitted otherwise */
-      model?: string
-      /** Execution status */
-      status?: "inline"
-      /** True when the skill instructions were loaded read-only (nothing was executed) */
-      readOnly?: boolean
-      /** True when an MCP server served the skill */
-      fromMcpServer?: boolean
-    } | {
-      /** Whether the skill completed successfully */
-      success: boolean
-      /** The name of the skill */
-      commandName: string
-      /** Execution status */
-      status: "forked"
-      /** The ID of the sub-agent that executed the skill */
-      agentId: string
-      /** The result from the forked skill execution */
-      result: string
-      /** True when the sub-agent was launched in the background: `result` describes the launch, and the skill outcome arrives later as a task notification. */
-      background?: boolean
-      /** The tools-used-before-summary line the tool_result opens with: the tools the sub-agent called that this conversation's requests did not yet name */
-      toolsUsedLine?: string
-    }
-    SuggestConnectors: {
-      connectors: {
-        name?: string
-      }[]
-      opt_in_required?: true
-      message?: string
-    }
-    SuggestPluginInstall: {
-      contextLabel: string
-      plugins: {
-        pluginId: string
-        pluginName: string
-        description: string
-      }[]
-      note: string
-      trigger?: "user_asked" | "proactive"
-      answer?: "added" | "not_added" | "not_now"
-      added?: string[]
-    }
-    SuggestSkills: {
-      results: Array<{
-        id: string
-        name: string
-        display_name?: string | null
-        description?: string | null
-        enabled?: boolean | null
-        presents_as?: string | null
-        installation_preference?: string | null
-      }>
-      trigger?: "user_asked" | "proactive"
-    }
-    TaskCreate: {
-      task: {
-        id: string
-        subject: string
-        /** The task's description as saved. It can differ from the tool_use input if Claude Code corrects a malformed call or a PreToolUse hook changes the input. Absent in results from older Claude Code versions. */
-        description?: string
-      }
-      /** @internal Present when the result told Claude that the app sets task statuses. */
-      appKeepsStatuses?: true
-    }
-    TaskGet: {
-      task: {
-        id: string
-        subject: string
-        description: string
-        status: "pending" | "in_progress" | "completed"
-        blocks: string[]
-        blockedBy: string[]
-      } | null
-    }
-    TaskList: {
-      tasks: Array<{
-        id: string
-        subject: string
-        status: "pending" | "in_progress" | "completed"
-        owner?: string
-        blockedBy: string[]
-      }>
-    }
-    TaskStop: {
-      /** Status message about the operation */
-      message: string
-      /** The ID of the task that was stopped */
-      task_id: string
-      /** The type of the task that was stopped */
-      task_type: string
-      /** The command or description of the stopped task */
-      command?: string
-    }
-    TaskUpdate: {
-      success: boolean
-      taskId: string
-      updatedFields: string[]
-      error?: string
-      statusChange?: {
-        from: string
-        to: string
-      }
-    }
-    TodoWrite: {
-      /** The todo list before the update */
-      oldTodos: Array<{
-        content: string
-        status: "pending" | "in_progress" | "completed"
-        activeForm: string
-      }>
-      /** The todo list after the update */
-      newTodos: Array<{
-        content: string
-        status: "pending" | "in_progress" | "completed"
-        activeForm: string
-      }>
-    }
-    ToolSearch: {
-      matches: string[]
-      query: string
-      total_deferred_tools: number
-      pending_mcp_servers?: string[]
-      failed_mcp_servers?: {
-        name: string
-        errorCode?: string
-        error?: string
-      }[]
-    }
-    WaitForMcpServers: {
-      ready: boolean
-      connected: string[]
-      cached?: string[]
-      failed: string[]
-      stillPending: string[]
-      needsAuth: string[]
-      disabled: string[]
-      unconfigured?: string[]
-      unknown: string[]
-    }
-    WebFetch: {
-      /** Size of the fetched content in bytes */
-      bytes: number
-      /** HTTP response code */
-      code: number
-      /** HTTP response code text */
-      codeText: string
-      /** Processed result from applying the prompt to the content */
-      result: string
-      /** Time taken to fetch and process the content */
-      durationMs: number
-      /** The URL that was fetched */
-      url: string
-      /** @internal The model may get the result as a search result that it can cite. */
-      citable?: true
-      /** @internal The result holds the page's text. Only the tool_result sent to the model keeps it. */
-      pageText?: true
-      artifactRead?: {
-        slug: string
-        ver?: string
-        seeded?: false
-      }
-    }
-    WebSearch: {
-      /** The search query that was executed */
-      query: string
-      /** Search results and/or text commentary from the model */
-      results: Array<{
-        /** ID of the tool use */
-        tool_use_id: string
-        /** Array of search hits */
-        content: Array<{
-          /** The title of the search result */
-          title: string
-          /** The URL of the search result */
-          url: string
-          /** Page text. PostToolUse hooks get it; tool_use_result does not. */
-          snippet?: string
-        }>
-      } | string>
-      /** Time taken to complete the search operation */
-      durationSeconds: number
-      /** Number of web searches performed */
-      searchCount?: number
-      /** @internal The hits hold page text that goes to the model in the plain string, even with citations on */
-      plainPageText?: true
-    }
-    Workflow: {
-      status: "async_launched" | "remote_launched"
-      taskId: string
-      /** TaskType of the registered background task — 'local_workflow' for in-process runs, 'remote_agent' when remote:true dispatches to CCR. Set on all new writes; absent only on transcripts written before this field existed. */
-      taskType?: "local_workflow" | "remote_agent"
-      /** meta.name from the workflow script — same value as task_started.workflow_name. Set on all new writes; absent only on transcripts written before this field existed. */
-      workflowName?: string
-      /** Local workflow run identifier for resumeFromRunId. Absent for remote_launched (the CCR session URL is the resume handle there) and on transcripts written before this field existed. */
-      runId?: string
-      summary?: string
-      /** Directory where subagent transcripts are written during execution */
-      transcriptDir?: string
-      /** Path to the persisted workflow script for this invocation. Editable via Write/Edit; pass back as `scriptPath` to re-run without resending the script. */
-      scriptPath?: string
-      /** CCR session URL when status is remote_launched */
-      sessionUrl?: string
-      /** Non-blocking heads-up (e.g. local git state diverges from the pushed branch the cloud session will clone) */
-      warning?: string
-      /** Set if syntax check failed */
-      error?: string
-    }
-    WrapUp: {
-      /** Whether the call put a question to the user */
-      asks: boolean
-      /** The next-step box for this call, to draw without reading the tool's input. Open the box when blocked is true or actions isn't empty; otherwise draw no box. Trust it only when the result's entry in tool_result_meta has built_in_tool set to this tool. It is built from the input the call ran with; where a permission answer or a hook before the call changed that input, the entry has no built_in_tool. The recap and the question are each cleaned to one line of at most 500 UTF-16 units, ending in an ellipsis where that limit cut it, with no whole <cc-memory> markers, no terminal escape sequences and no invisible characters other than those an emoji or a word needs. A placeholder such as [REDACTED] or <token> stands in place of most keys and tokens recognised by their shape. A private key that could not be masked, or a tool call's own markup, is cut with all the text after it, and an ellipsis then shows only if what is left still passes that limit or the text ran past 2000 units. Draw the recap and the question as plain text, as they stand: they may hold Markdown, HTML or links, and normalizing them can undo the cleaning. Absent from a result stored by an earlier version of Claude Code. */
-      nextStep?: {
-        /** Claude's short summary of the turn. Empty when nothing visible is left, or when it holds a key that cannot be masked alone (one that an invisible character, an accent or nested markers part, or whose rest comes to stand right after its mask), even when ask is present. */
-        recap: string
-        /** The decision Claude asks of the user. Absent when Claude asked none, when nothing visible is left, or when it holds a key that cannot be masked alone, as for recap. */
-        ask?: string
-        /** Whether Claude's work stops here until the user answers. Can be true with no question. */
-        blocked: boolean
-        /** The buttons to draw under the question, in Claude's order, its pick first. Two replies with the same label are listed once, and a reply whose label holds a key or token is left out. Empty when there is no question, and when the first button is left out. */
-        actions: Array<{
-          /** A reply button's text. Draw it as plain text with no links. On a click, put exactly this text into the message box and let the person send it. Never send it yourself. */
-          label: string
-        } | {
-          /** One of the app's own buttons: verify checks this turn's changes; fix_ci, address_comments and resolve_conflicts act on an open pull request. The app shows each only while it applies. */
-          action: "verify" | "fix_ci" | "address_comments" | "resolve_conflicts"
-        }>
-      }
-    }
-    Write: {
-      /** Whether a new file was created or an existing file was updated */
-      type: "create" | "update"
-      /** The path to the file that was written */
-      filePath: string
-      /** The content that was written to the file */
-      content: string
-      /** Diff patch showing the changes (empty when nothing changed, the diff timed out, or — with originalFile null on an update — the previous content was too large to diff) */
-      structuredPatch: {
-        oldStart: number
-        oldLines: number
-        newStart: number
-        newLines: number
-        lines: string[]
-      }[]
-      /** The original file content before the write (null for new files, or when the previous content was too large to include) */
-      originalFile: string | null
-      gitDiff?: {
-        filename: string
-        status: "modified" | "added"
-        additions: number
-        deletions: number
-        changes: number
-        patch: string
-        /** GitHub owner/repo when available */
-        repository?: string | null
-      }
-      /** True when the user edited the proposed content in the permission dialog before accepting */
-      userModified?: boolean
-      /** True when the write was held for the machine owner to review instead of written; the file is unchanged */
-      staged?: boolean
-      /** @internal Which message a staged result gave (see stagedResultWording); absent unless staged */
-      stagedWording?: "review" | "card" | "cloud" | "linked" | "policy"
-    }
-    Yield: {
-      /** Rendered event envelopes, or "(no pending events)" */
-      content: string
-      /** Number of events delivered in this result */
-      eventCount: number
-      /** Wake events still queued after this chunk; they follow in the next delivery */
-      remainingWakeCount: number
-      /** Each delivered event's images and documents, 1:1 with the events. Absent when none has any */
-      media?: Array<Array<{
-        type: "image"
-        source: {
-          type: "base64"
-          media_type: "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-          data: string
-        }
-      } | {
-        type: "document"
-        source: {
-          type: "base64"
-          media_type: "application/pdf"
-          data: string
-        }
-      }>>
-      toolsUsed?: string[]
-      provenance?: Array<{
-        authority: "human-principal" | "human-other" | "peer-agent" | "world-event"
-        senderId?: string
-        senderText?: string
-      } | null>
-      declared?: Array<{
-        kind: string
-        at: string
-        fields: {}
-      } | null>
-      rows?: Array<string | null>
-    }
-  }
-}
