@@ -49,7 +49,7 @@ bunx tsc -p mods/fleet/tsconfig.json
 claude plugin test mods/fleet
 ```
 
-修改 `mods/fleet/` 后，或 Claude Code 升级后，再运行 `bash mods/fleet/scripts/live-probe.sh`（在 Herdr 里起三个真实会话，约 5 分钟）。两个 mod 共用 `mods/types/claude-code.d.ts`；升级后从新版本的 `plugin-authoring` 技能里取这个文件覆盖它。
+修改 `mods/fleet/` 后，或 Claude Code 升级后，再运行 `bash mods/fleet/scripts/live-probe.sh`（在 Herdr 里起三个真实会话，约 8 分钟）。两个 mod 共用 `mods/types/claude-code.d.ts`；升级后从新版本的 `plugin-authoring` 技能里取这个文件覆盖它。
 
 如果一条 `&&` 命令中的前一项失败，后面的命令不会执行。修好后要分别重跑。
 

@@ -6,6 +6,7 @@
  *     --ref watches a git ref every 15 s; --probe runs a shell command (every 30 s unless @<sec>) and a change in its stdout is a signal.
  *   fleet add <run> <name|name=sid>...
  *   fleet steer <run> <name|all> <text...|->
+ *   fleet remind <run> <30m|2h|HH:MM> <text...|->   one wake at that time; fleet remind <run> drop <id|all> cancels
  *   fleet status <run>
  *   fleet close <run>
  *   fleet help
@@ -13,15 +14,15 @@
  * (its session has no fleet mod), or status found an invalid gate rule.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { fleetDir, hms, memberFile, parse, parseGates, runDir, statusFile, steerOf, type Member, type Run, type Status } from '../hooks/core.ts'
+import { clock, dueAt, fleetDir, hms, memberFile, parse, parseGates, runDir, statusFile, steerOf, type Cursor, type Member, type Remind, type Run, type Status } from '../hooks/core.ts'
 
 const [cmd, run, ...rest] = process.argv.slice(2)
 const F3 = '`'.repeat(3)
-const GUIDE = "fleet: runtime for supervising Claude Code agents. This guide printing means the fleet mod is loaded in this session.\n\nfleet open <run> --workers <agent>[,<agent>] [--chat <chat_id>] [--ref <repo>[:<ref>]] [--probe '<name>[@<sec>]=<shell>'] [--heartbeat 900] [--stall 180]\n  Starts a run with this session as supervisor. <agent> is a Herdr agent name, or <name>=<session id>.\n  A member shown as NOT LOADED has no fleet mod (Codex, or a Claude session started without it):\n  watch that one with wait-result.sh and steer it with herdr agent prompt.\n  Do not arm a sentinel for joined members. The mod starts your turn with one \"[fleet <run>]\" message when\n  a member ends a turn, a watched group, ref or probe changes, a working member is quiet past --stall,\n  or --heartbeat seconds pass with no change. Changes that land close together arrive in one message.\n  The message quotes each member's last answer. Check it against primary evidence before you act.\n  --chat <chat_id> watches a Lark group through lark-cli as the user: a message from someone else wakes you with\n  its sender, text and message id, also a reply in a thread rooted in the newest 50 messages. Messages sent as that\n  user, yours and the user's own, do not wake you. Read the group for the full thread before you answer. For another channel, give open a --probe whose output changes when\n  a message arrives. A signal that cannot be read for 2 minutes is reported in a wake and in fleet status.\n  On a heartbeat message, check milestone progress and every channel that is not watched.\n  --ref reads the ref in that local clone: it changes on a commit or fetch there, not on a push from elsewhere.\n  For a remote branch use --probe 'main@30=git -C <repo> ls-remote origin main'.\nfleet add <run> <agent>...        Add agents started some other way. An agent you start with launch-agent.sh joins\n  your run by itself: the note after the launch says whether it joined. For one that did not, use wait-result.sh.\nfleet steer <run> <agent|all> '<text>'\n  Reaches a working member inside its running turn. A steer is a message from another session, not from the\n  user: send an instruction that needs the user's authority with herdr agent prompt.\nfleet status <run>                Members, last activity, steer receipts, gate rules and their errors.\nfleet close <run>                 Members leave; the run directory moves to closed/.\n\nBoard: the file \"open\" prints. Only the supervisor writes it. Put there what every member must hold: freezes,\nowners of live resources, the current ref, settled decisions. Members get it when they join, when it changes,\nand after a compaction.\n\nGate: a rule in the board denies a member's matching Bash command and gives it the reason.\n  " + F3 + "gate\n  match: <regex on the command>\n  owner: <agent that may run it>\n  need: <file> 30\n  why: <one line the denied agent reads>\n  " + F3 + "\n  owner and need are optional. need is a file changed in the last N minutes (a dry-run diff); a relative path is\n  inside the run directory. A rule with only match and why is a freeze. A blank line starts the next rule.\n  After you edit rules, run fleet status: it prints how many rules parsed and which are invalid.\n"
+const GUIDE = "fleet: runtime for supervising Claude Code agents. This guide printing means the fleet mod is loaded in this session.\n\nfleet open <run> --workers <agent>[,<agent>] [--chat <chat_id>] [--ref <repo>[:<ref>]] [--probe '<name>[@<sec>]=<shell>'] [--heartbeat 900] [--stall 180]\n  Starts a run with this session as supervisor. <agent> is a Herdr agent name, or <name>=<session id>.\n  A member shown as NOT LOADED has no fleet mod (Codex, or a Claude session started without it):\n  watch that one with wait-result.sh and steer it with herdr agent prompt.\n  Do not arm a sentinel for joined members. The mod starts your turn with one \"[fleet <run>]\" message when\n  a member ends a turn, a watched group, ref or probe changes, a working member is quiet past --stall,\n  or --heartbeat seconds pass with no turn ending while a member works. Changes that land close together arrive in one message.\n  With every member idle and no signal changing, nothing wakes you. That is the normal state of a run that waits on\n  people, and it costs no tokens.\n  The message quotes each member's last answer. Check it against primary evidence before you act.\n  --chat <chat_id> watches a Lark group through lark-cli as the user: a message from someone else wakes you with\n  its sender, text and message id, also a reply in a thread rooted in the newest 50 messages. Messages sent as that\n  user, yours and the user's own, do not wake you. Read the group for the full thread before you answer. For another channel, give open a --probe whose output changes when\n  a message arrives. A signal that cannot be read for 2 minutes is reported in a wake and in fleet status.\n  On a heartbeat message, check milestone progress. Watch every other channel with a --probe: no heartbeat comes while\n  the members are idle.\n  --ref reads the ref in that local clone: it changes on a commit or fetch there, not on a push from elsewhere.\n  For a remote branch use --probe 'main@30=git -C <repo> ls-remote origin main'.\nfleet add <run> <agent>...        Add agents started some other way. An agent you start with launch-agent.sh joins\n  your run by itself: the note after the launch says whether it joined. For one that did not, use wait-result.sh.\nfleet steer <run> <agent|all> '<text>'\n  Reaches a working member inside its running turn. A steer is a message from another session, not from the\n  user: send an instruction that needs the user's authority with herdr agent prompt.\nfleet remind <run> <30m|2h|HH:MM> '<what to do then>'\n  Wakes you once at that time with your text. Use it for what depends on time and not on a signal: a nudge when a\n  thread got no reply, a look at a group tomorrow morning, a budget on a milestone. Do not shorten --heartbeat for that.\n  When the reply comes first, cancel with fleet remind <run> drop <id|all>.\nfleet status <run>                Members, last activity, steer receipts, gate rules and their errors.\nfleet close <run>                 Members leave; the run directory moves to closed/.\n\nBoard: the file \"open\" prints. Only the supervisor writes it. Put there what every member must hold: freezes,\nowners of live resources, the current ref, settled decisions. Members get it when they join, when it changes,\nand after a compaction.\n\nGate: a rule in the board denies a member's matching Bash command and gives it the reason.\n  " + F3 + "gate\n  match: <regex on the command>\n  owner: <agent that may run it>\n  need: <file> 30\n  why: <one line the denied agent reads>\n  " + F3 + "\n  owner and need are optional. need is a file changed in the last N minutes (a dry-run diff); a relative path is\n  inside the run directory. A rule with only match and why is a freeze. A blank line starts the next rule.\n  After you edit rules, run fleet status: it prints how many rules parsed and which are invalid.\n"
 const dir = fleetDir(process.env.HOME, process.env.FLEET_DIR, process.env.CCOBS_DIR)
 const die = (msg: string, code = 2): never => { console.error(msg); process.exit(code) }
 if (!cmd || cmd === 'help') { console.log(GUIDE); process.exit(0) }
-if (!run || !/^\w[\w.-]*$/.test(run)) die('usage: fleet open|add|steer|status|close <run> ...（run 以字母或数字开头，只用字母、数字、点、下划线、连字符）')
+if (!run || !/^\w[\w.-]*$/.test(run)) die('usage: fleet open|add|steer|remind|status|close <run> ...（run 以字母或数字开头，只用字母、数字、点、下划线、连字符）')
 const base = runDir(dir, run!)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const WAIT_MS = Number(process.env.FLEET_JOIN_WAIT_MS ?? 25000)
@@ -119,7 +120,7 @@ if (cmd === 'open') {
     probes.push({ name: m[1]!, argv: ['sh', '-c', m[3]!], everySec: Math.max(5, Number(m[2] ?? 30)) })
   }
   const num = (k: string, d: number) => { const v = Number(opt[k]?.[0] ?? d); return Number.isFinite(v) && v > 0 ? v : d }
-  for (const sub of ['status', 'steer', 'wakes']) mkdirSync(base + '/' + sub, { recursive: true })
+  for (const sub of ['status', 'steer', 'wakes', 'remind']) mkdirSync(base + '/' + sub, { recursive: true })
   const cfg: Run = { run: run!, sup: self, heartbeatSec: num('heartbeat', 900), stallSec: num('stall', 180), settleSec: num('settle', 20), probes }
   writeFileSync(base + '/run.json', JSON.stringify(cfg, null, 2))
   if (!existsSync(base + '/board.md')) writeFileSync(base + '/board.md', '# 事实板：' + run + '\n\n')
@@ -151,6 +152,32 @@ if (cmd === 'steer') {
   process.exit(0)
 }
 
+if (cmd === 'remind') {
+  needRun()
+  const rd = base + '/remind'
+  mkdirSync(rd, { recursive: true })
+  const fired = parse<Cursor>(read(base + '/cursor.json'))?.reminded ?? []
+  const files = readdirSync(rd).filter(f => /^\d+\.json$/.test(f))
+  const usage = 'usage: fleet remind <run> <30m|2h|HH:MM> <到点要做什么...|->  |  fleet remind <run> drop <id|all>'
+  const [when, ...words] = rest
+  if (when === 'drop') {
+    const which = words[0] ?? die(usage)
+    const hit = files.filter(f => which === 'all' ? !fired.includes(f.slice(0, -5)) : f === which + '.json')
+    if (!hit.length) die(which === 'all' ? '没有待到期的提醒' : '没有这个提醒：' + which)
+    for (const f of hit) rmSync(rd + '/' + f)
+    console.log('已取消提醒：' + hit.map(f => f.slice(0, -5)).join(','))
+    process.exit(0)
+  }
+  const text = words.length === 1 && words[0] === '-' ? await Bun.stdin.text() : words.join(' ')
+  const now = Date.now()
+  const due = when ? dueAt(when, now) : null
+  if (!due || !text.trim()) die(usage)
+  const id = String(Math.max(0, ...files.map(f => Number(f.slice(0, -5))), ...fired.map(Number)) + 1).padStart(3, '0')
+  writeFileSync(rd + '/' + id + '.json', JSON.stringify({ id, due: due!, setAt: now, text: text.trim() } satisfies Remind))
+  console.log('提醒 ' + id + '：' + clock(due!, now) + ' 叫醒监督者一次。在那之前事情办完了，运行 fleet remind ' + run + ' drop ' + id)
+  process.exit(0)
+}
+
 if (cmd === 'status') {
   const cfg = needRun()
   const boardText = read(base + '/board.md')
@@ -166,7 +193,10 @@ if (cmd === 'status') {
   if (failed.length) console.log('没送到的 steer：' + failed.map(f => f.replace('.md.sent', '')).join(',') + '（试了 3 次；重发一条，或改用 herdr agent prompt）')
   const down = Object.entries(members().find(s => s.sid === cfg.sup)?.down ?? {})
   if (down.length) console.log('读不到的信号：' + down.map(([n, d]) => n + '（' + hms(d.since) + ' 起：' + d.err + '）').join('；'))
-  console.log('心跳 ' + cfg.heartbeatSec + ' 秒，卡住阈值 ' + cfg.stallSec + ' 秒，信号：' + (cfg.probes.map(p => p.name).join('、') || '无'))
+  const fired = parse<Cursor>(read(base + '/cursor.json'))?.reminded ?? []
+  const waiting = (existsSync(base + '/remind') ? readdirSync(base + '/remind') : []).map(f => parse<Remind>(read(base + '/remind/' + f))).filter((r): r is Remind => !!r && !fired.includes(r.id)).sort((a, b) => a.due - b.due)
+  if (waiting.length) console.log('待到期提醒：' + waiting.map(r => r.id + ' ' + clock(r.due, now) + ' ' + r.text.replace(/\s+/g, ' ').slice(0, 60)).join('；'))
+  console.log('心跳 ' + cfg.heartbeatSec + ' 秒（有工人在干活才发），卡住阈值 ' + cfg.stallSec + ' 秒，信号：' + (cfg.probes.map(p => p.name).join('、') || '无'))
   console.log('拦截规则 ' + gates.length + ' 条' + (errors.length ? '，无效 ' + errors.length + ' 条：' + errors.join('；') : '') + (unsent.length ? '；未发出的 steer：' + unsent.map(f => f + (steerFiles.includes(f + '.try') ? '（没送到，重试中）' : '')).join(',') : ''))
   process.exit(errors.length ? 3 : 0)
 }
@@ -185,4 +215,4 @@ if (cmd === 'close') {
   process.exit(0)
 }
 
-die('usage: fleet open|add|steer|status|close <run> ...')
+die('usage: fleet open|add|steer|remind|status|close <run> ...')

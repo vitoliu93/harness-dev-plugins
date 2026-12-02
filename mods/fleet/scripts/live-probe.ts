@@ -98,6 +98,7 @@ try {
   check('wake: 工人回合结束后 30 秒内叫醒', !!first && first.at - w.turnEndedAt <= 30000, first ? Math.round((first.at - w.turnEndedAt) / 1000) + ' 秒' : '')
   await sleep(8000); await idle(SUP, 40)
   check('wake: 监督者被叫醒后跑了一个回合', (status(sup.sid)?.turnEndedAt ?? 0) > (first?.at ?? Infinity))
+  check('wake: 状态文件记下这个回合是唤醒起的', status(sup.sid)?.woken === true)
 
   const n1 = wakes().length
   prompt(WRK, '运行一条 Bash 命令 `python3 -c "import time; time.sleep(40); print(1)"`，前台运行，等它结束，然后回复：完成')
@@ -108,8 +109,21 @@ try {
   await sleep(20000); await idle(SUP, 40)
 
   const n2 = wakes().length
-  await until(() => wakes().slice(n2).some(x => /心跳/.test(x.text)), 75)
-  check('heartbeat: 没有信号时按间隔叫醒', wakes().slice(n2).some(x => /心跳/.test(x.text)))
+  prompt(WRK, '依次运行 10 条 Bash 命令，一条一条跑，不要合并，不要后台运行，每条都是 `sleep 7; echo ok`。全部结束后只回复两个字：完成')
+  await until(() => wakes().slice(n2).some(x => /心跳/.test(x.text)), 110)
+  const hb = wakes().slice(n2).find(x => /心跳/.test(x.text))
+  check('heartbeat: 工人一直有动静、没有回合结束时按间隔叫醒', !!hb && hb.text.includes(WRK), hb ? hb.text.split('\n').slice(1, 3).join(' | ').slice(0, 160) : 'no wake')
+  await until(() => status(wrk.sid)?.state === 'idle', 150)
+  await sleep(25000); await idle(SUP, 40)
+
+  const n3 = wakes().length
+  const rm = sh(['bun', cli, 'remind', 'probe', '10s', '口令是「海豚」。只回复这个口令。'], { FLEET_DIR: fleet })
+  await until(() => wakes().slice(n3).some(x => /提醒到期/.test(x.text)), 50)
+  await sleep(8000); await idle(SUP, 40)
+  await sleep(70000)
+  const late = wakes().slice(n3)
+  check('remind: 到期叫醒一次，带上原话', rm.code === 0 && late.filter(x => /提醒到期/.test(x.text)).length === 1 && late.some(x => /海豚/.test(x.text)), rm.out.trim().slice(0, 80) + ' / ' + late.length + ' 条唤醒')
+  check('heartbeat: 全员空闲时超过间隔也不叫醒', !late.some(x => /心跳/.test(x.text)), late.map(x => x.text.split('\n')[1]).join(' | ').slice(0, 200))
 
   const cl = sh(['bun', cli, 'close', 'probe'], { FLEET_DIR: fleet })
   await sleep(12000)
