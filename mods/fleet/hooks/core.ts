@@ -57,6 +57,22 @@ export function rewriteCli(command: string, root: string, sid: string): string |
   return 'fleet() { FLEET_SELF=' + q(sid) + ' bun ' + q(root + '/scripts/fleet.ts') + ' "$@"; }; ' + command
 }
 
+const LAUNCH = /(^|[;&|({\n]\s*)(?:(?:do|then|else|time|exec|env|command)\s+)*(?:\w+=(?:'[^']*'|"[^"]*"|\S*)\s+)*(?:(?:ba|z)?sh\s+)?\S*launch-agent\.sh["']?\s/
+// The agents a Bash command started with launch-agent.sh, read from the JSON line the script prints.
+// null: the command did not run the script. []: it ran, and its JSON line is not in the output.
+export function launched(command: string, output: string): string[] | null {
+  if (!LAUNCH.test(command)) return null
+  return [...new Set([...output.matchAll(/\{"agent_name":"([a-z][a-z0-9_-]{0,31})","tab_id"/g)].map(m => m[1]!))]
+}
+export function launchNote(names: string[], m: Member | null, add: { code: number | null; out: string } | null): string | null {
+  const who = names.join('、')
+  if (!m) return names.length ? 'fleet：' + who + ' 没有加入任何 run，它结束时不会通知你。用 fleet open <run> --workers ' + names.join(',') + ' 开一个 run，或者对它挂 wait-result.sh。' : null
+  if (m.role !== 'sup') return names.length ? 'fleet：你是 run ' + m.run + ' 的工人，不是监督者。' + who + ' 结束时不会通知你，对它挂 wait-result.sh。' : null
+  if (!names.length) return 'fleet：这条命令运行了 launch-agent.sh，但输出里没有它打印的那行 JSON，没有 agent 自动加入 run ' + m.run + '。先看输出：派发可能失败了。派出去了就运行 fleet add ' + m.run + ' <agent>，否则它结束时不会通知你。'
+  if (add?.code === 0) return 'fleet：' + who + ' 已加入 run ' + m.run + '，它结束回合时会叫醒你。不用再运行 fleet add，也不用挂 wait-result.sh。'
+  return 'fleet：' + who + ' 没有全部加入 run ' + m.run + '，没加入的结束时不会通知你。fleet add 的输出：\n' + tail((add?.out ?? '').trim() || '没有输出，退出码 ' + add?.code, 600) + '\n对没加入的 agent 挂 wait-result.sh。'
+}
+
 export function parseGates(board: string): { gates: Gate[]; errors: string[] } {
   const gates: Gate[] = []; const errors: string[] = []
   const blocks = board.matchAll(/^[ \t]*```gate[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm)

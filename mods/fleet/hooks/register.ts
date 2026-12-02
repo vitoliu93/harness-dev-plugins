@@ -220,6 +220,21 @@ async function onTool($: any, mem: Mem, e: any, done: boolean) {
   mem.dirty = true
 }
 
+// A launch with no enrolment leaves an agent nobody hears from: the supervisor's own launch enrols it here.
+async function adopt($: any, mem: Mem, command: string, r: any): Promise<string | null> {
+  if (!r || r.deny || r.isError || /(^|[;&|(\n]\s*)fleet\s+add\s/.test(command)) return null
+  const names = core.launched(command, String(r.text ?? r.result?.stdout ?? ''))
+  if (!names) return null
+  const m = await enter($, mem)
+  if (!m || m.role !== 'sup' || !names.length) return core.launchNote(names, m, null)
+  let add: { code: number | null; out: string }
+  try {
+    const p = await $.process.run(['/usr/bin/env', 'FLEET_SELF=' + mem.sid, 'FLEET_DIR=' + mem.dir, 'bun', $.plugin.root + '/scripts/fleet.ts', 'add', m.run, ...names], { timeoutMs: 40000 })
+    add = { code: p.exitCode, out: String(p.stdout ?? '') + String(p.stderr ?? '') }
+  } catch (err) { add = { code: null, out: String(err) } }
+  return core.launchNote(names, m, add)
+}
+
 export const register: Register = (on) => {
   const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, probing: new Set(), compacting: false, gates: { mtime: -1, list: [] }, entering: null }
 
@@ -252,7 +267,13 @@ export const register: Register = (on) => {
       }
       await onTool($, mem, e, false)
     } catch {}
-    try { return await next(ev) } finally { try { await onTool($, mem, e, true) } catch {} }
+    let r: any
+    try { r = await next(ev) } finally { try { await onTool($, mem, e, true) } catch {} }
+    try {
+      const note = e.tool === 'Bash' ? await adopt($, mem, String(e.command ?? ''), r) : null
+      if (note) return { ...r, context: [...(r.context ?? []), note] }
+    } catch {}
+    return r
   }).catch(($: any, e: any, next: any) => next(e))
 
   on('session.receive', async ($: any, e: any, next: any) => {

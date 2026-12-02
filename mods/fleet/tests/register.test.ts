@@ -11,7 +11,7 @@ function world(on: On, sid = SID) {
   const clock = mock.clock(on, { now: T0 })
   const session = mock.session(on)
   const files = new Map<string, string>(); const mtime = new Map<string, number>()
-  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], probe: 'abc1234', probeExit: 0, statThrows: false, submitFails: 0, deliver: true, hold: null as Promise<void> | null, duringCompact: null as (() => Promise<void>) | null }
+  const out = { submitted: [] as any[], sent: [] as any[], ran: [] as any[], calls: [] as any[], toolText: '', toolError: false, probe: 'abc1234', probeExit: 0, statThrows: false, submitFails: 0, deliver: true, hold: null as Promise<void> | null, duringCompact: null as (() => Promise<void>) | null }
   const put = (p: string, v: unknown) => { files.set(p, typeof v === 'string' ? v : JSON.stringify(v)); mtime.set(p, clock.now()) }
   on('env.get', (_: any, e: any) => ({ value: e.name === 'FLEET_DIR' ? D : undefined }))
   on('session.id', () => ({ value: sid }))
@@ -24,7 +24,7 @@ function world(on: On, sid = SID) {
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }) as any)
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }) as any)
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }) as any)
-  on('tool.call', (_: any, e: any) => { out.calls.push(e); return { result: {} } as any })
+  on('tool.call', (_: any, e: any) => { out.calls.push(e); return { result: {}, text: out.toolText, ...(out.toolError ? { isError: true } : {}) } as any })
   on('prompt.submit', (_: any, e: any) => { if (out.submitFails-- > 0) throw new Error('submit failed'); out.submitted.push(e); return { text: e.text, origin: e.origin } as any })
   on('session.send', (_: any, e: any) => { out.sent.push(e); return (out.deliver ? { isDelivered: true } : { isDelivered: false, reason: 'the session is not running' }) as any })
   on('session.receive', (_: any, e: any) => ({ text: e.text }) as any)
@@ -142,6 +142,56 @@ describe('a worker', () => {
     await w.clock.advance(15_000)
     await $.tool.call({ tool: 'Bash', command: 'anything (unclosed' })
     expect(w.out.calls.length).toBe(1)
+  })
+})
+
+describe('a launch', () => {
+  const dev = "cd '/Users/demo/work/app-wt/TK1' && HERDR_WORKSPACE_ID=w6N bash /Users/demo/agent-plugins/skills/use-agents/scripts/launch-agent.sh dev-tk1 claude TK1 '/tmp/run-1'/card-dev-TK1.md -- --model opus 2>&1 | tail -5"
+  const line = '{"agent_name":"dev-tk1","tab_id":"w6N:t6","pane_id":"w6N:p6","agent_status":"working"}'
+  const adds = (w: ReturnType<typeof world>) => w.out.ran.filter(e => e.argv.includes('add'))
+  test("the supervisor's launch enrols the agent in its run and says so", async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w)
+    await w.clock.advance(15_000)
+    w.out.toolText = 'branch set up\n' + line; w.out.probe = 'dev-tk1         worker  joined'
+    const r: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(adds(w).length).toBe(1)
+    expect(adds(w)[0].argv.slice(0, 3)).toEqual(['/usr/bin/env', 'FLEET_SELF=' + SID, 'FLEET_DIR=' + D])
+    expect(adds(w)[0].argv.slice(-3)).toEqual(['add', 'r', 'dev-tk1'])
+    expect(r.context.join('')).toContain('dev-tk1 已加入 run r')
+    expect(r.text).toContain(line)
+  })
+  test('an agent that does not join is reported with the reason', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w)
+    await w.clock.advance(15_000)
+    w.out.toolText = line; w.out.probeExit = 3
+    const r: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(r.context.join('')).toContain('没有全部加入 run r')
+    expect(r.context.join('')).toContain('token expired')
+  })
+  test('a failed launch, a launch that already adds, and other commands enrol nothing', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w)
+    await w.clock.advance(15_000)
+    w.out.toolText = line
+    const a: any = await $.tool.call({ tool: 'Bash', command: 'cat skills/use-agents/scripts/launch-agent.sh' })
+    const b: any = await $.tool.call({ tool: 'Bash', command: dev + '; fleet add r dev-tk1' })
+    w.out.toolError = true
+    const c: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(adds(w)).toEqual([])
+    expect([a.context, b.context, c.context]).toEqual([undefined, undefined, undefined])
+  })
+  test('outside a run, and from a worker, the launch gets a warning and no enrolment', async ($, on) => {
+    const w = world(on, WID)
+    await start($)
+    w.out.toolText = line
+    const out: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(out.context.join('')).toContain('没有加入任何 run')
+    member(w, WID, 'worker', 'w-alpha')
+    const wk: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(wk.context.join('')).toContain('不是监督者')
+    expect(adds(w)).toEqual([])
   })
 })
 
