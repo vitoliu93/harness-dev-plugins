@@ -13,7 +13,7 @@ const cases: Case[] = [
   { name: "ccobs", prompt: "把最近的会话 ingest 进 obs.db，然后给我看用量统计", want: ["ccobs"] },
   { name: "orchestrate", prompt: "这个任务需要调研、开发、审核几个角色一起干，帮我组队推进到完成", want: ["orchestrate"], ok: ["use-agents", "ceo-mode"] },
   { name: "fleet-check", prompt: "给整个技能集做一次健康检查：风格、重叠、过期、触发评测都跑一遍", want: ["skill-forge"] },
-  { name: "teach-me", prompt: "教我 Raft 一致性算法，我只有十分钟", want: ["teach-me"], ok: ["eli5:eli5"] },
+  { name: "spark-me", prompt: "破雾：我总觉得手上这件事有价值，但说不清价值在哪，也不知道怎么下手", want: ["spark-me"], ok: ["roundtable"] },
   { name: "use-html", prompt: "用一页 HTML 帮我看懂这个仓库的模块怎么互相调用", want: ["use-html"] },
   { name: "use-agents", prompt: "起一个独立的 opus agent 去跑测试，给我启动命令，顺便告诉我它的定义文件在哪", want: ["use-agents"], ok: ["orchestrate", "herdr"] },
   { name: "context-audit", prompt: "审一下 CLAUDE.md 和常驻上下文，把不该常驻的内容挪走", want: ["context-audit"] },
@@ -23,11 +23,11 @@ const cases: Case[] = [
   // B. only the context says which skill
   { name: "ctx-continue-plan", prompt: "继续", recent: [{ role: "user", text: "先立项，写一份带验收的开发计划再动手" }, { role: "assistant", text: "好，我先列出里程碑和每步的验收命令。" }], want: ["advanced-plan"] },
   { name: "ctx-approve-grill", prompt: "好，就这么办", recent: [{ role: "user", text: "这个需求我自己也没想清楚" }, { role: "assistant", text: "建议先盘问一轮，把设计树的每个分支问清楚再开工。" }], want: ["grill-me"] },
-  { name: "ctx-switch-off", prompt: "算了，不组队了，直接告诉我 git rebase -i 怎么用", recent: [{ role: "user", text: "这个任务要调研、开发、审核几个角色一起推进" }], want: [], ok: ["teach-me"] },
+  { name: "ctx-switch-off", prompt: "算了，不组队了，直接告诉我 git rebase -i 怎么用", recent: [{ role: "user", text: "这个任务要调研、开发、审核几个角色一起推进" }], want: [] },
   // C. hard negatives: share a word with a dev-kit skill, but are not its job
   { name: "hneg-code-review", prompt: "review 一下这个 PR 的 diff 有没有 bug", want: [], ok: ["ponytail:ponytail-review"] },
   { name: "hneg-plan-param", prompt: "这个函数的 plan 参数是什么意思，为什么可以传 null", want: [] },
-  { name: "hneg-context-word", prompt: "把 React 的 context 和 props 的区别用一句话说清", want: [], ok: ["teach-me", "eli5:eli5"] },
+  { name: "hneg-context-word", prompt: "把 React 的 context 和 props 的区别用一句话说清", want: [], ok: ["eli5:eli5"] },
   { name: "hneg-audit-table", prompt: "audit_log 表按 user_id 和 created_at 怎么建联合索引", want: [] },
   { name: "hneg-html-email", prompt: "帮我写个 HTML 的营销邮件模板", want: [] },
   { name: "hneg-agent-word", prompt: "把 agent 这个词翻成中文，给三个候选", want: [] },
