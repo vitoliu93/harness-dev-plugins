@@ -1,0 +1,63 @@
+{
+  "positive_concepts": {
+    "spark": {
+      "weight": 1,
+      "phrases": [
+        "spark me",
+        "智囊团",
+        "破雾",
+        "请教贤者",
+        "贤者",
+        "模糊的想法",
+        "说不清",
+        "内耗",
+        "纠结",
+        "本质是什么",
+        "浮躁",
+        "静下心",
+        "不知道怎么下手",
+        "直觉"
+      ]
+    }
+  },
+  "negative_concepts": {
+    "engineering": {
+      "weight": 0.6,
+      "exclusive": true,
+      "phrases": [
+        "报错",
+        "bug",
+        "修一下",
+        "Postgres",
+        "MySQL",
+        "代码",
+        "HTML"
+      ]
+    },
+    "sibling_skills": {
+      "weight": 0.6,
+      "exclusive": true,
+      "phrases": [
+        "盘问",
+        "grill me",
+        "设计树",
+        "立项",
+        "开发计划",
+        "agents",
+        "并行"
+      ]
+    },
+    "teach_or_summary": {
+      "weight": 0.6,
+      "exclusive": true,
+      "phrases": [
+        "教我",
+        "teach me",
+        "总结一下"
+      ]
+    }
+  },
+  "fallback_positive_concepts": [
+    "spark"
+  ]
+}

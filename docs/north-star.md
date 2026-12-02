@@ -54,7 +54,8 @@
 执行层   Explore · Claude Code / pi / cursor-agent · 项目自己的执行器
 项目层   kox 插件的 gitee-ent MCP / kox-browser-test / kox-deploy-k8s / gitee-issue-finalize
 沉淀层   debrief(收盘三件套)· memory(带生命周期)· skill-forge(技能铸造,消化自 yao-meta-skill)
-学习层   teach-me(摸底后只讲缺口)
+思考层   spark-me(按卡点请 1～3 位贤者,把模糊直觉切成精确问题)
+学习层   无在役技能(teach-me 已归档)
 基座     session jsonl 全量日志 —— "The log is the agent",一切沉淀都是日志上的投影
 ```
 
