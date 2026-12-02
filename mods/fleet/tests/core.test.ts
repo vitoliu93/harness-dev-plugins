@@ -98,12 +98,66 @@ describe('diff', () => {
     const c = { ...core.emptyCursor(1000), probes: { 'origin/main': 'abc1234' } }
     expect(core.diff(run, [st({ turnEndedAt: 5000 })], { 'origin/main': 'def5678' }, c, 6000).events.length).toBe(2)
   })
-  test('heartbeat counts from the last wake or the supervisor turn, whichever is later', () => {
-    const sup = { ...st({ sid: 'S', role: 'sup', name: 'supervisor', turnEndedAt: 500_000 }) }
-    expect(core.diff(run, [sup], {}, core.emptyCursor(1000), 902_000).heartbeat).toBe(false)
-    const h = core.diff(run, [sup, st({})], {}, core.emptyCursor(1000), 1_401_000)
+  const sup = (over: Partial<core.Status> = {}) => st({ sid: 'S', role: 'sup', name: 'supervisor', turnEndedAt: 500_000, ...over })
+  test('heartbeat comes only while a member has been active since the supervisor last looked', () => {
+    const busy = st({ state: 'working', activeAt: 1_390_000, tool: { name: 'Bash', since: 1_380_000, detail: 'make all' } })
+    expect(core.diff(run, [sup(), busy], {}, core.emptyCursor(1000), 1_399_000).heartbeat).toBe(false)
+    const h = core.diff(run, [sup(), busy, st({ sid: 'w2', name: 'w-beta' })], {}, core.emptyCursor(1000), 1_401_000)
     expect(h.heartbeat).toBe(true)
+    expect(h.events[0]).toContain('1 个工人还在干活')
     expect(h.events[1]).toContain('w-alpha')
+    expect(h.events.join('\n')).not.toContain('w-beta')
+  })
+  test('no heartbeat when every member is idle, or the only working one was last active before the supervisor looked', () => {
+    expect(core.diff(run, [sup(), st({})], {}, core.emptyCursor(1000), 90_000_000).events).toEqual([])
+    const dead = st({ state: 'working', activeAt: 400_000 })
+    const c = { ...core.emptyCursor(1000), stalls: { w1: 400_000 } }
+    expect(core.diff(run, [sup(), dead], {}, c, 90_000_000).events).toEqual([])
+  })
+  test('a reminder fires once when it is due', () => {
+    const reminds: core.Remind[] = [{ id: '001', due: 60_000, setAt: 1000, text: '孙工没回就催一次' }, { id: '002', due: 900_000, setAt: 1000, text: '晚点' }]
+    expect(core.diff(run, [sup()], {}, core.emptyCursor(1000), 59_000, { reminds }).events).toEqual([])
+    const a = core.diff(run, [sup()], {}, core.emptyCursor(1000), 61_000, { reminds })
+    expect(a.events.length).toBe(1)
+    expect(a.events[0]).toContain('提醒到期')
+    expect(a.events[0]).toContain('孙工没回就催一次')
+    expect(a.next.reminded).toEqual(['001'])
+    expect(core.diff(run, [sup()], {}, a.next, 62_000, { reminds }).events).toEqual([])
+    expect(core.digest(run, '/f', a.events, reminds.filter(r => !a.next.reminded!.includes(r.id)), 61_000)).toContain('待到期提醒：002 ')
+  })
+  test('a wake whose turn an API error ended is sent again after a gap, three times, and with the next event', () => {
+    const lastWake = core.digest(run, '/f', ['origin/main 读不到，已 2 分钟：timeout'], [{ id: '002', due: 9e12, setAt: 1, text: 'x' }], 0)
+    const lost = sup({ turnEndedAt: 600_000, dropped: 600_000 })
+    const c0 = { ...core.emptyCursor(1000), wokeAt: 590_000 }
+    expect(core.diff(run, [lost], {}, c0, 600_000 + 299_000, { lastWake }).events).toEqual([])
+    const a = core.diff(run, [lost], {}, c0, 600_000 + 301_000, { lastWake })
+    expect(a.events.length).toBe(2)
+    expect(a.events[0]).toContain('因接口报错中断')
+    expect(a.events[1]).toBe('origin/main 读不到，已 2 分钟：timeout')
+    expect(a.next.redo).toBe(1)
+    const again = core.digest(run, '/f', a.events)
+    const c1 = { ...a.next, wokeAt: 901_000 }
+    const lost2 = sup({ turnEndedAt: 950_000, dropped: 950_000 })
+    expect(core.diff(run, [lost2], {}, c1, 950_000 + 899_000, { lastWake: again }).events).toEqual([])
+    const b = core.diff(run, [lost2], {}, c1, 950_000 + 901_000, { lastWake: again })
+    expect(b.events).toEqual([b.events[0]!, 'origin/main 读不到，已 2 分钟：timeout'])
+    const c3 = { ...b.next, redo: 3, wokeAt: 2_000_000 }
+    const lost3 = sup({ turnEndedAt: 2_100_000, dropped: 2_100_000 })
+    expect(core.diff(run, [lost3], {}, c3, 90_000_000, { lastWake: again }).events).toEqual([])
+    const withNews = core.diff(run, [lost3, st({ turnEndedAt: 3_000_000, answer: '做完了' })], {}, c3, 3_001_000, { lastWake: again })
+    expect(withNews.events.length).toBe(3)
+    expect(withNews.events[2]).toContain('w-alpha 回合结束')
+    expect(core.diff(run, [sup({ turnEndedAt: 3_100_000 })], {}, withNews.next, 3_200_000).next.redo).toBe(undefined)
+  })
+  test('a delay or a clock time gives the moment a reminder is due', () => {
+    const now = new Date(2026, 11, 2, 18, 0, 0).getTime()
+    expect(core.dueAt('30m', now)).toBe(now + 1_800_000)
+    expect(core.dueAt('2h', now)).toBe(now + 7_200_000)
+    expect(core.dueAt('45s', now)).toBe(now + 45_000)
+    expect(core.dueAt('20', now)).toBe(now + 1_200_000)
+    expect(core.dueAt('18:30', now)).toBe(now + 1_800_000)
+    expect(core.dueAt('09:00', now)).toBe(new Date(2026, 11, 3, 9, 0, 0).getTime())
+    expect(core.dueAt('0m', now)).toBe(null); expect(core.dueAt('25:00', now)).toBe(null); expect(core.dueAt('soon', now)).toBe(null)
   })
 })
 

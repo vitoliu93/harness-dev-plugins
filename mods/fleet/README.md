@@ -15,10 +15,17 @@ member session, the Mod:
   and tool call;
 - **wakes the supervisor**: one `[fleet <run>]` prompt when a worker ends a
   turn, someone else posts in a watched Lark group, a watched git ref or probe
-  output changes, a working member is quiet past the stall limit, or the
-  heartbeat interval passes. Changes within the
-  settle window (20 s) arrive as one prompt; a wake waits for the supervisor's
-  own turn to end;
+  output changes, a working member is quiet past the stall limit, a reminder
+  comes due, or the heartbeat interval passes with no turn ending while a
+  worker is active. With every worker idle and no signal changing, the Mod
+  sends nothing: a run that waits on people costs no tokens. Changes within
+  the settle window (20 s) arrive as one prompt; a wake waits for the
+  supervisor's own turn to end;
+- **reminds once**: `fleet remind <run> <30m|2h|HH:MM> <text>` wakes the
+  supervisor one time at that moment, for what depends on time and not on a
+  signal (a nudge for a thread with no reply, a look tomorrow morning);
+- **sends a lost wake again**: when an API error ends the turn a wake started,
+  the wake is sent again after 5, 15 and 30 minutes, or with the next event;
 - **steers down**: sends a steer file to a worker as a cross-session message,
   which reaches it inside its running turn, and records the receipt. A steer
   that is not delivered is sent again, three times in all, then reported in a
@@ -70,6 +77,7 @@ Each file has one writer.
 | `runs/<run>/cursor.json` — what the supervisor was already told | the supervisor's Mod |
 | `runs/<run>/wakes/<ms>.md` — each wake prompt as sent | the supervisor's Mod |
 | `runs/<run>/steer/<id>.<target>.md`, `.try`, `.sent` | `fleet.ts`; the Mod records tries and marks it sent |
+| `runs/<run>/remind/<id>.json` — due time and text | `fleet.ts`; the cursor records which ones fired |
 | `runs/<run>/board.md` — shared facts and gate rules | the supervisor |
 
 State lives in files, not in module variables: a hot reload restarts the module
@@ -87,6 +95,10 @@ and would otherwise repeat sends.
   An edit or a recall is not reported.
 - A signal that cannot be read for 2 minutes is reported once in a wake and
   listed by `fleet status`.
+- No heartbeat comes while the workers are idle. A channel with no `--chat`,
+  `--ref` or `--probe` is not watched at all; a deadline needs a reminder.
+- A wake lost to an API error is sent again three times. After that it waits
+  for the next event and goes out with it.
 - A gate matches Bash commands only, including Bash run inside a REPL script.
   It does not see MCP tools or file edits.
 - "Possibly stuck" is silence, not proof: no hook fires during one long tool
@@ -104,7 +116,7 @@ and would otherwise repeat sends.
 claude plugin validate --strict mods/fleet
 bunx tsc -p mods/fleet/tsconfig.json
 claude plugin test mods/fleet
-bash mods/fleet/scripts/live-probe.sh   # three real haiku sessions in Herdr, about 5 minutes
+bash mods/fleet/scripts/live-probe.sh   # three real haiku sessions in Herdr, about 8 minutes
 ```
 
 Run `live-probe.sh` after each Claude Code upgrade and before a release. It

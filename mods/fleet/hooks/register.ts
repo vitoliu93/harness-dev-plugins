@@ -112,6 +112,18 @@ async function steers($: any, mem: Mem, all: core.Status[]) {
   }
 }
 
+async function reminders($: any, base: string): Promise<core.Remind[]> {
+  const d = base + '/remind'
+  if (!(await $.fs.exists(d))) return []
+  const out: core.Remind[] = []
+  for (const f of await $.fs.list(d)) {
+    if (!String(f.name).endsWith('.json')) continue
+    const r = await readJson<core.Remind>($, d + '/' + f.name)
+    if (r && r.id && Number.isFinite(r.due)) out.push(r)
+  }
+  return out
+}
+
 // Runs beside the timer: a slow signal must not hold up steers, stall checks and wakes.
 async function probe($: any, mem: Mem, p: core.Probe) {
   mem.probing.add(p.name)
@@ -142,7 +154,10 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   const now = await $.clock.now()
   const stored = await readJson<core.Cursor>($, base + '/cursor.json')
   const cursor = stored ?? core.emptyCursor(now)
-  const d = core.diff(run, all.map(s => s.sid === mem.sid && mem.status ? mem.status : s), mem.probeOut, cursor, now)
+  const reminds = await reminders($, base)
+  const last = base + '/wakes/' + cursor.wokeAt + '.md'
+  const lastWake = mem.status?.dropped && await $.fs.exists(last) ? String(await $.fs.read(last)) : ''
+  const d = core.diff(run, all.map(s => s.sid === mem.sid && mem.status ? mem.status : s), mem.probeOut, cursor, now, { reminds, lastWake })
   if (!d.events.length) {
     mem.pendingSince = 0
     if (!stored || !core.sameCursor(cursor, d.next)) await $.fs.write(base + '/cursor.json', JSON.stringify(d.next))
@@ -153,7 +168,7 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   if (!d.heartbeat && now - mem.pendingSince < run.settleSec * 1000) return
   mem.submitting = true
   mem.pendingSince = 0
-  void wake($, mem, base, core.digest(run, mem.dir, d.events), cursor, { ...d.next, wokeAt: now })
+  void wake($, mem, base, core.digest(run, mem.dir, d.events, reminds.filter(r => !d.next.reminded?.includes(r.id)), now), cursor, { ...d.next, wokeAt: now })
 }
 
 async function wake($: any, mem: Mem, base: string, text: string, prev: core.Cursor, next: core.Cursor) {
@@ -197,16 +212,25 @@ async function tick($: any, mem: Mem) {
 
 async function onTurn($: any, mem: Mem, e: any, end: boolean) {
   if (e.agentId) return
-  mem.busy = !end
-  await enter($, mem)
-  if (!mem.status) return
-  const now = await $.clock.now()
-  mem.status.activeAt = now
-  if (end) {
-    mem.flying.clear()
-    Object.assign(mem.status, { state: 'idle', turnEndedAt: now, reason: String(e.reason ?? ''), answer: core.tail(String(e.answer ?? ''), 600), tool: null })
-    await flush($, mem)
-  } else { mem.status.state = 'working'; mem.dirty = true }
+  if (!end) mem.busy = true
+  try {
+    await enter($, mem)
+    if (!mem.status) return
+    const now = await $.clock.now()
+    mem.status.activeAt = now
+    if (end) {
+      mem.flying.clear()
+      const reason = String(e.reason ?? '')
+      Object.assign(mem.status, { state: 'idle', turnEndedAt: now, reason, answer: core.tail(String(e.answer ?? ''), 600), tool: null })
+      if (reason === 'error' && mem.status.woken) mem.status.dropped = now
+      else if (reason !== 'error') delete mem.status.dropped
+      await flush($, mem)
+    } else {
+      mem.status.state = 'working'
+      if (mem.member?.role === 'sup') mem.status.woken = String(e.text ?? '').includes('[fleet ' + mem.member.run + '] ')
+      mem.dirty = true
+    }
+  } finally { if (end) mem.busy = false }
 }
 
 async function onTool($: any, mem: Mem, e: any, done: boolean) {

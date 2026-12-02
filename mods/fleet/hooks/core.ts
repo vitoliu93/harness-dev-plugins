@@ -4,6 +4,7 @@ export type Probe = { name: string; argv: string[]; everySec: number; feed?: boo
 export type Down = { since: number; err: string }
 export type Run = { run: string; sup: string; heartbeatSec: number; stallSec: number; settleSec: number; probes: Probe[] }
 export type Flying = { name: string; since: number; detail: string }
+export type Remind = { id: string; due: number; setAt: number; text: string }
 export type Status = {
   sid: string; name: string; role: Role; nonce: string; joinedAt: number
   state: 'working' | 'idle'
@@ -14,9 +15,11 @@ export type Status = {
   steers: string[]
   down?: Record<string, Down>
   lost?: string[]
+  woken?: boolean
+  dropped?: number
 }
 export type Sent = { at: number; tries: number; results: { name: string; isDelivered: boolean; error?: string }[] }
-export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number; down?: Record<string, number>; lost?: string[] }
+export type Cursor = { turns: Record<string, number>; stalls: Record<string, number>; probes: Record<string, string>; wokeAt: number; down?: Record<string, number>; lost?: string[]; reminded?: string[]; redo?: number }
 export type Gate = { match: RegExp; owner: string[]; need: { path: string; maxAgeMin: number } | null; why: string }
 
 export const TICK_MS = 5000
@@ -25,6 +28,8 @@ export const FEED_MAX = 10
 export const DOWN_SEC = 120
 export const STEER_TRIES = 3
 export const STEER_GAP_MS = 15_000
+export const REDO_GAPS_SEC = [300, 900, 1800]
+const REDO = '上次唤醒的回合在 '
 
 export function fleetDir(home: string | undefined, override: string | undefined, ccobs?: string): string {
   if (override) return override
@@ -45,6 +50,7 @@ export function hash(s: string): string {
 export const tail = (s: string, n: number) => s.length > n ? '…' + s.slice(-n) : s
 export const oneLine = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t }
 export function hms(ms: number): string { return new Date(ms).toTimeString().slice(0, 8) }
+export function clock(ms: number, now: number): string { const d = new Date(ms); return (d.toDateString() === new Date(now).toDateString() ? '' : (d.getMonth() + 1) + '-' + d.getDate() + ' ') + hms(ms).slice(0, 5) }
 function span(ms: number): string { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? s + ' 秒' : Math.round(s / 60) + ' 分钟' }
 
 export function newStatus(sid: string, m: Member, now: number, busy: boolean): Status {
@@ -117,8 +123,25 @@ export function steerIds(text: string): string[] {
 
 export function emptyCursor(now: number): Cursor { return { turns: {}, stalls: {}, probes: {}, wokeAt: now } }
 
-export function diff(run: Run, statuses: Status[], probeOut: Record<string, string>, cursor: Cursor, now: number): { events: string[]; next: Cursor; heartbeat: boolean } {
-  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}), ...(cursor.lost ? { lost: [...cursor.lost] } : {}) }
+// A "30m", "2h", "45s" or bare-minutes delay, or the next "HH:MM" on the local clock.
+export function dueAt(spec: string, now: number): number | null {
+  const d = /^(\d+)\s*(s|m|h)?$/i.exec(spec.trim())
+  if (d) { const sec = Number(d[1]) * ({ s: 1, m: 60, h: 3600 }[(d[2] ?? 'm').toLowerCase()] ?? 60); return sec > 0 ? now + sec * 1000 : null }
+  const c = /^(\d{1,2}):(\d{2})$/.exec(spec.trim())
+  if (!c || Number(c[1]) > 23 || Number(c[2]) > 59) return null
+  const t = new Date(now); t.setHours(Number(c[1]), Number(c[2]), 0, 0)
+  if (t.getTime() <= now) t.setDate(t.getDate() + 1)
+  return t.getTime()
+}
+
+// The events of a wake as it was sent, without a resend note.
+export function wakeEvents(text: string): string[] {
+  const end = text.lastIndexOf('\n状态：')
+  return (end < 0 ? text : text.slice(0, end)).split('\n- ').slice(1).map(e => e.trimEnd()).filter(e => e && !e.startsWith(REDO))
+}
+
+export function diff(run: Run, statuses: Status[], probeOut: Record<string, string>, cursor: Cursor, now: number, more: { reminds?: Remind[]; lastWake?: string } = {}): { events: string[]; next: Cursor; heartbeat: boolean } {
+  const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}), ...(cursor.lost ? { lost: [...cursor.lost] } : {}), ...(cursor.reminded ? { reminded: [...cursor.reminded] } : {}), ...(cursor.redo ? { redo: cursor.redo } : {}) }
   const events: string[] = []
   const workers = statuses.filter(s => s.role === 'worker')
   for (const s of workers) {
@@ -166,11 +189,28 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
     events.push('steer ' + tag + ' 没送到，试了 ' + STEER_TRIES + ' 次：重发一条，或改用 herdr agent prompt')
     next.lost = [...(next.lost ?? []), tag].slice(-40)
   }
+  for (const r of more.reminds ?? []) {
+    if (r.due > now || cursor.reminded?.includes(r.id)) continue
+    events.push('提醒到期（' + clock(r.setAt, now) + ' 设的）：' + oneLine(r.text, 300))
+    ;(next.reminded ??= []).push(r.id)
+  }
+  // A wake whose turn an API error ended was not handled: it is sent again after a gap, or with the next event.
+  const sup = statuses.find(s => s.sid === run.sup)
+  if (!sup?.dropped) delete next.redo
+  else {
+    const n = cursor.redo ?? 0
+    if (events.length || (n < REDO_GAPS_SEC.length && now - Math.max(sup.dropped, cursor.wokeAt) > REDO_GAPS_SEC[n]! * 1000)) {
+      events.unshift(REDO + hms(sup.dropped) + ' 因接口报错中断，没有处理。它的内容一并重发。', ...wakeEvents(more.lastWake ?? ''))
+      next.redo = n + 1
+    }
+  }
   if (events.length) return { events, next, heartbeat: false }
-  const supEnd = statuses.find(s => s.sid === run.sup)?.turnEndedAt ?? 0
-  if (now - Math.max(cursor.wokeAt, supEnd) > run.heartbeatSec * 1000) {
-    const lines = workers.map(s => s.name + '：' + (s.state === 'working' ? '在干活，' + span(now - s.activeAt) + '前有动静' : '空闲，' + (s.turnEndedAt ? hms(s.turnEndedAt) + ' 结束上一回合' : '加入后还没跑过回合')))
-    return { events: ['心跳：' + span(run.heartbeatSec * 1000) + '没有变化。', ...lines], next, heartbeat: true }
+  // A heartbeat is for work in progress: with no member active since the supervisor last looked, there is nothing to check.
+  const seen = Math.max(cursor.wokeAt, sup?.turnEndedAt ?? 0)
+  const live = workers.filter(s => s.state === 'working' && s.activeAt > seen)
+  if (live.length && now - seen > run.heartbeatSec * 1000) {
+    const lines = live.map(s => s.name + '：' + span(now - s.activeAt) + '前有动静' + (s.tool ? '，' + s.tool.name + ' 自 ' + hms(s.tool.since) + ' 起在跑' : ''))
+    return { events: ['心跳：' + span(run.heartbeatSec * 1000) + '没有回合结束，' + live.length + ' 个工人还在干活。', ...lines], next, heartbeat: true }
   }
   return { events, next, heartbeat: false }
 }
@@ -219,6 +259,7 @@ export function chatThreads(main: ChatMsg[]): string[] {
 
 export function sameCursor(a: Cursor, b: Cursor): boolean { return JSON.stringify(a) === JSON.stringify(b) }
 
-export function digest(run: Run, dir: string, events: string[]): string {
-  return '[fleet ' + run.run + '] ' + events.map(e => '\n- ' + e).join('') + '\n状态：' + runDir(dir, run.run) + '/status/  事实板：' + runDir(dir, run.run) + '/board.md'
+export function digest(run: Run, dir: string, events: string[], pending: Remind[] = [], now = 0): string {
+  const wait = pending.length ? '\n待到期提醒：' + pending.map(r => r.id + ' ' + clock(r.due, now) + ' ' + oneLine(r.text, 40)).join('；') + '。用不上的运行 fleet remind ' + run.run + ' drop <id> 取消。' : ''
+  return '[fleet ' + run.run + '] ' + events.map(e => '\n- ' + e).join('') + '\n状态：' + runDir(dir, run.run) + '/status/  事实板：' + runDir(dir, run.run) + '/board.md' + wait
 }
