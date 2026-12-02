@@ -10,14 +10,14 @@ const cli = resolve(here, 'fleet.ts')
 const tmp = mkdtempSync(tmpdir() + '/fleet-probe-')
 const fleet = tmp + '/fleet'; const base = fleet + '/runs/probe'; const signal = tmp + '/signal'
 const tag = String(process.pid % 10000)
-const SUP = 'flp-sup-' + tag; const WRK = 'flp-wrk-' + tag
+const SUP = 'flp-sup-' + tag; const WRK = 'flp-wrk-' + tag; const W2 = 'flp-w2-' + tag
 const sleep = (ms: number) => Bun.sleep(ms)
 const sh = (argv: string[], env: Record<string, string> = {}) => { const p = Bun.spawnSync(argv, { env: { ...process.env, ...env } }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() } }
 const json = (p: string) => { try { return JSON.parse(readFileSync(p, 'utf8')) } catch { return null } }
 const results: [string, boolean, string][] = []
 const check = (name: string, ok: boolean, detail = '') => { results.push([name, ok, detail]); console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (detail ? '  — ' + detail : '')) }
 
-const agent = (name: string) => { const a = JSON.parse(sh(['herdr', 'agent', 'get', name]).out || '{}')?.result?.agent; return { status: String(a?.agent_status ?? ''), sid: String(a?.agent_session?.value ?? ''), cwd: String(a?.cwd ?? '') } }
+const agent = (name: string) => { const a = JSON.parse(sh(['herdr', 'agent', 'get', name]).out || '{}')?.result?.agent; return { status: String(a?.agent_status ?? ''), sid: String(a?.agent_session?.value ?? ''), cwd: String(a?.cwd ?? ''), tab: String(a?.tab_id ?? '') } }
 async function idle(name: string, maxSec: number) { for (let i = 0; i < maxSec; i += 2) { if (/idle|done|blocked/.test(agent(name).status)) return true; await sleep(2000) } return false }
 const prompt = (name: string, text: string) => sh(['herdr', 'agent', 'prompt', name, text])
 const status = (sid: string) => json(base + '/status/' + sid + '.json')
@@ -53,6 +53,19 @@ try {
   const ghost = sh(['bun', cli, 'add', 'probe', 'ghost=00000000-0000-4000-8000-000000000000'], { FLEET_DIR: fleet, FLEET_JOIN_WAIT_MS: '3000' })
   check('fallback: 没加载 mod 的会话报 NOT LOADED，退出码 3', ghost.code === 3 && /NOT LOADED/.test(ghost.out))
   sh(['rm', '-f', fleet + '/members/00000000-0000-4000-8000-000000000000.json'])
+
+  writeFileSync(tmp + '/slow.md', '技术探针。运行一条 Bash 命令 `python3 -c "import time; time.sleep(20)"`，前台运行，等它结束，然后只回复两个字：收到\n')
+  const nL = wakes().length
+  prompt(SUP, '运行下面这一条 Bash 命令，不要改动它，不要运行别的命令，结束后只回复：好。命令：`LAUNCH_AGENT_ENV=FLEET_DIR=' + fleet + ' bash ' + launch + ' ' + W2 + ' claude ' + W2 + ' ' + tmp + '/slow.md -- --model haiku --plugin-dir ' + mod + '`')
+  await until(() => !!agent(W2).sid && !!status(agent(W2).sid)?.nonce, 90)
+  const w2 = agent(W2)
+  const supLog = () => { try { return readFileSync(process.env.HOME + '/.claude/projects/' + sup.cwd.replace(/[\/.]/g, '-') + '/' + sup.sid + '.jsonl', 'utf8') } catch { return '' } }
+  check('launch: 监督者用 launch-agent.sh 派出的 agent 自动加入 run，监督者没有运行 fleet add', !!w2.sid && !!status(w2.sid)?.nonce && json(fleet + '/members/' + w2.sid + '.json')?.run === 'probe' && !/"command":"[^"]*fleet add/.test(supLog()))
+  await until(() => supLog().includes(W2 + ' 已加入 run probe'), 30)
+  check('launch: 加入结果作为提示回到监督者', supLog().includes(W2 + ' 已加入 run probe'))
+  await until(() => wakes().slice(nL).some(x => x.text.includes(W2 + ' 回合结束')), 90)
+  check('launch: 自动加入的 agent 结束回合时叫醒监督者', wakes().slice(nL).some(x => x.text.includes(W2 + ' 回合结束')), wakes().slice(nL).map(x => x.text.split('\n')[1]).join(' | ').slice(0, 200))
+  await sleep(8000); await idle(SUP, 40)
 
   const mark = () => String(json(base + '/cursor.json')?.probes?.[GROUP] ?? '')
   await until(() => /om_1/.test(mark()), 40)
@@ -102,6 +115,7 @@ try {
   await sleep(12000)
   check('close: 成员文件清掉，任务目录归档，之后没有文件被写回', cl.code === 0 && !existsSync(base) && readdirSync(fleet + '/members').length === 0)
 } finally {
+  const t2 = agent(W2).tab; if (t2) tabs.push(t2)
   for (const t of tabs) sh(['herdr', 'tab', 'close', t])
 }
 const bad = results.filter(r => !r[1]).length

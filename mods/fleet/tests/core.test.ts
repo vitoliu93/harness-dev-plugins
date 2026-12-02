@@ -29,6 +29,35 @@ describe('gate rules', () => {
   })
 })
 
+describe('launch detection', () => {
+  const dev = "cd '/Users/demo/work/app-wt/TK1' && HERDR_WORKSPACE_ID=w6N bash /Users/demo/agent-plugins/skills/use-agents/scripts/launch-agent.sh dev-tk1 claude TK1 '/tmp/run-1'/card-dev-TK1.md -- --model opus 2>&1 | tail -5"
+  const rev = "cd '/tmp/run-1/rev-TK1' && HERDR_WORKSPACE_ID=w6N bash /Users/demo/agent-plugins/skills/use-agents/scripts/launch-agent.sh rev-tk1 claude TK1-review '/tmp/run-1'/card-review-TK1.md -- --model opus 2>&1 | tail -2"
+  const line = (n: string) => '{"agent_name":"' + n + '","tab_id":"w6N:t6","pane_id":"w6N:p6","agent_status":"working"}'
+  test('reads the agent name from the JSON line of a launch inside a compound command', () => {
+    expect(core.launched(dev, 'branch set up\n' + line('dev-tk1') + '\n')).toEqual(['dev-tk1'])
+    expect(core.launched(rev, line('rev-tk1'))).toEqual(['rev-tk1'])
+    expect(core.launched("LAUNCH_AGENT_ENV='A=1 B=2' \"$DIR/scripts/launch-agent.sh\" a claude a /tmp/p.md; bash launch-agent.sh b codex b /tmp/p.md", line('a') + '\n' + line('b'))).toEqual(['a', 'b'])
+    expect(core.launched('out=$(bash x/launch-agent.sh a claude a p.md)', '')).toEqual([])
+    for (const c of ['for n in a b; do bash x/launch-agent.sh $n claude $n p.md; done', 'if true; then bash x/launch-agent.sh a claude a p.md; fi', '{ bash x/launch-agent.sh a claude a p.md; }', 'env X=1 bash x/launch-agent.sh a claude a p.md', 'time x/launch-agent.sh a claude a p.md', 'for n in a b\ndo\n  LAUNCH_AGENT_ENV=A=1 bash x/launch-agent.sh $n claude $n p.md\ndone'])
+      expect(core.launched(c, line('a') + line('b'))).toEqual(['a', 'b'])
+  })
+  test('a command that only reads or names the script is not a launch', () => {
+    expect(core.launched('cat skills/use-agents/scripts/launch-agent.sh', line('a'))).toBe(null)
+    expect(core.launched('rg -n agent_name skills/use-agents/scripts/launch-agent.sh', line('a'))).toBe(null)
+    expect(core.launched('bun test tests/launch-agent.test.ts', line('a'))).toBe(null)
+    expect(core.launched('echo launch-agent.sh done', line('a'))).toBe(null)
+  })
+  test('one note for each outcome', () => {
+    const sup: core.Member = { run: 'r', role: 'sup', name: 'supervisor', nonce: 'n' }
+    expect(core.launchNote(['a'], sup, { code: 0, out: 'a worker joined' })).toContain('a 已加入 run r')
+    expect(core.launchNote(['a', 'b'], sup, { code: 3, out: 'a worker joined\nb worker NOT LOADED' })).toContain('b worker NOT LOADED')
+    expect(core.launchNote([], sup, null)).toContain('fleet add r <agent>')
+    expect(core.launchNote(['a'], { ...sup, role: 'worker' }, null)).toContain('不是监督者')
+    expect(core.launchNote(['a'], null, null)).toContain('没有加入任何 run')
+    expect(core.launchNote([], null, null)).toBe(null)
+  })
+})
+
 describe('cli rewrite', () => {
   test('defines fleet for a command that calls it, anywhere in a compound command', () => {
     const def = "fleet() { FLEET_SELF='S' bun '/m/scripts/fleet.ts' \"$@\"; }; "

@@ -25,10 +25,14 @@ member session, the Mod:
   wake;
 - **shares facts**: injects the run's board file into each worker when it
   joins, when the board changes, and after a compaction;
+- **enrols launches**: when the supervisor's Bash command runs
+  `launch-agent.sh`, adds the new agent to the run and tells the supervisor
+  whether it joined. The same launch from a worker, or from a session with no
+  run, gets one line saying that the agent will not report back;
 - **gates writes**: denies a member's Bash command that matches a gate rule in
   the board, and gives the model the reason.
 
-A session that is not in a run gets no added context. The Mod checks for a
+A session that is not in a run gets no added context but for that line. The Mod checks for a
 member file every 10 seconds and at each turn boundary, and otherwise only
 passes events through.
 
@@ -100,7 +104,7 @@ and would otherwise repeat sends.
 claude plugin validate --strict mods/fleet
 bunx tsc -p mods/fleet/tsconfig.json
 claude plugin test mods/fleet
-bash mods/fleet/scripts/live-probe.sh   # two real haiku sessions in Herdr, about 4 minutes
+bash mods/fleet/scripts/live-probe.sh   # three real haiku sessions in Herdr, about 5 minutes
 ```
 
 Run `live-probe.sh` after each Claude Code upgrade and before a release. It
