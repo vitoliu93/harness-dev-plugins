@@ -15,7 +15,7 @@ placement 约定。
 | 快照类 | dated 方案/决策 | 代码演进不是删除理由；被取代、已办结或超过两周就进 `_archive/` |
 | 参考资料 | PDF/PPTX/厂商 HTML | 不核内容，只判是否仍需，放 `references/` 或预删 |
 | 临时/handoff | 交接、一次性 dump | handoff → `${HANDOFF_DIR:-${TMPDIR:-/tmp}}`；dump → 项目 `tmp/` 或预删 |
-| 非项目文档 | 与 workspace 需求无关 | 外迁 `${EXTERNAL_DOCS_DIR:-$HOME/Documents/claude-code/docs}/` |
+| 非项目文档 | 与 workspace 需求无关 | 外迁 `${EXTERNAL_DOCS_DIR:-$HOME/Documents/工作/claude-code-docs}/` |
 
 ## Placement 约定
 
@@ -25,7 +25,7 @@ placement 约定。
 
 1. 新文档只落 `$ROOT/docs/` 或对应子仓，落地即登记一行；
 2. 临时/handoff 去 `${HANDOFF_DIR:-${TMPDIR:-/tmp}}`；
-3. 非项目文档去 `${EXTERNAL_DOCS_DIR:-$HOME/Documents/claude-code/docs}/`。
+3. 非项目文档去 `${EXTERNAL_DOCS_DIR:-$HOME/Documents/工作/claude-code-docs}/`。
 
 ## Audit 流程
 
