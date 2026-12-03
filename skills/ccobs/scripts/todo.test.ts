@@ -15,6 +15,13 @@ test("same session filing twice stays one row, even after close (distill rerun)"
   expect((db.query("SELECT COUNT(*) n FROM todos").get() as any).n).toBe(1);
 });
 
+test("an inline item closed in its session can be filed again by that session", () => {
+  const db = openDb(":memory:");
+  const t = { title: "修完又坏了", project: "/p", source: "inline" as const, session: "s1" };
+  closeTodo(db, addTodo(db, t)!, "done", "evidence:abc");
+  expect(addTodo(db, t)).not.toBeNull();
+});
+
 test("open twin from another session is skipped; a closed one can come back", () => {
   const db = openDb(":memory:");
   const a = addTodo(db, { title: "上传失败 没有重试。", project: "/p", source: "inline" })!;
