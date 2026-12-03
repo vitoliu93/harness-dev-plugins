@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import "../vendor/dsh/theme/base.css";
 import "../vendor/dsh/theme/design-platform.css";
+import "../vendor/dsh/theme/gradient-shadow-text.css";
+import "../vendor/dsh/theme/corner-shape.css";
 import "../vendor/dsh/theme/scrollbar.css";
 import "../vendor/dsh/theme/focus.css";
 import "../vendor/dsh/theme/shiki.css";
