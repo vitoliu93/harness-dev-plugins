@@ -1,0 +1,14 @@
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: var(--dsw-font-family); }
+.lens { display: flex; flex-direction: column; height: 100%; --dsh-composer-height: 0px; --dsh-trajectory-bottom-clearance: 0px; }
+.lens-bar { display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1); flex: none; }
+.lens-title { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.lens-title strong { font: var(--dsw-font-xs-strong-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lens-title span { font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lens-status { display: inline-flex; align-items: center; gap: 6px; font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-tertiary); min-width: 56px; justify-content: flex-end; }
+.lens-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-caption); }
+.lens-status[data-status="live"] i { background: var(--dsw-alias-state-success-primary); }
+.lens-status[data-status="offline"] i, .lens-status[data-status="missing"] i { background: var(--dsw-alias-state-error-primary); }
+.lens-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.lens-body > * { flex: 1; min-height: 0; }
+.lens-empty { display: grid; place-items: center; color: var(--dsw-alias-label-tertiary); font: var(--dsw-font-xs-13); }
