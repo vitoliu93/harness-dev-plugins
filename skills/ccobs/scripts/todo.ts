@@ -10,6 +10,7 @@
 //   bun todo.ts list [--project <dir>] [--all] [--json]
 //   bun todo.ts close <id> [--by <commit/issue/说明>]
 //   bun todo.ts dismiss <id>
+//   bun todo.ts keep <id> --why "<查了什么；卡在哪>"   # after the sweep handed it back: only the user can clear it
 //   bun todo.ts claim <id>           # this session is working it; autopilot skips it for 3 days
 //   bun todo.ts reopen <id>          # undo an automatic close
 //   bun todo.ts check                # open items whose named files were committed to since they were found
@@ -21,7 +22,7 @@
 // only reopens what was closed wrongly.
 
 import { Database } from "bun:sqlite";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { OBS_DIR } from "./rules-digest.ts";
@@ -199,6 +200,29 @@ export function decide(db: Database, id: string, choice: string): string {
   return `${id}: ${answer}`;
 }
 
+/** An agent investigated and only the user can clear it: off the open list, onto the morning report. */
+export function keepTodo(db: Database, id: string, why: string): boolean {
+  const r = db.query(`SELECT title FROM todos WHERE id = ?`).get(id) as { title: string } | null;
+  return !!r && askDecision(db, id, { kind: "decide", question: flat(why, 300)!, background: r.title, options: ["卡点已解除，交给夜间自动处理"], if_ignored: "14 天后移出账本" });
+}
+
+/** Rounds a session gets to finish what it parked before the rest stays in the ledger. */
+export const SWEEP_ROUNDS = 5;
+/** round: blocks in the current chain of stops; seen: times each item was handed back; released: left to the ledger. */
+export type Sweep = { round: number; seen: Record<string, number>; released: string[] };
+const sweepFile = (sid: string) => join(OBS_DIR, "todo-sweep", `${sid.replace(/[^\w-]/g, "")}.json`);
+export function readSweep(sid: string): Sweep {
+  try { return { round: 0, seen: {}, released: [], ...JSON.parse(readFileSync(sweepFile(sid), "utf8")) }; } catch { return { round: 0, seen: {}, released: [] }; }
+}
+export function writeSweep(sid: string, s: Sweep): void {
+  mkdirSync(join(OBS_DIR, "todo-sweep"), { recursive: true });
+  writeFileSync(sweepFile(sid), JSON.stringify(s));
+}
+/** What this session parked and has not finished. Items from other sessions are never its to sweep. */
+export function sessionOpen(db: Database, sid: string): { id: string; title: string; evidence: string | null }[] {
+  return db.query(`SELECT id, title, evidence FROM todos WHERE status = 'open' AND source = 'inline' AND source_session = ? ORDER BY created_at`).all(sid) as any[];
+}
+
 export function expireDecisions(db: Database, now = Date.now()): string[] {
   const cutoff = now - DECISION_EXPIRE_DAYS * 86_400_000;
   return listDecisions(db).filter((r) => Date.parse(r.decision.asked_at ?? "") < cutoff && closeTodo(db, r.id, "dismissed", "decision:expired")).map((r) => r.id);
@@ -315,9 +339,9 @@ export function touchedSince(rows: { id: string; title: string; evidence: string
   return out;
 }
 
-/** When an item was found: the end of the session it came from (fixes can land before distill files it), else its filing time. */
+/** When an item was found: the end of the session it came from (fixes can land before distill files it), or its filing time if that is earlier (filed mid-session). */
 export function foundAt(db: Database): { id: string; title: string; evidence: string | null; project: string | null; since: string }[] {
-  return db.query(`SELECT t.id, t.title, t.evidence, t.project, COALESCE(s.ended_at, t.created_at) since
+  return db.query(`SELECT t.id, t.title, t.evidence, t.project, MIN(COALESCE(s.ended_at, t.created_at), t.created_at) since
     FROM todos t LEFT JOIN sessions s ON s.session_id = t.source_session WHERE t.status = 'open'`).all() as any[];
 }
 
@@ -331,7 +355,7 @@ if (import.meta.main) {
     if (!title) { console.error("todo add: --title is required"); process.exit(1); }
     if (process.cwd().includes(AUTOPILOT_DIR)) { console.error("todo add: autopilot agents put findings in the result file"); process.exit(1); }
     const project = opt("--project") ?? gitRoot(process.cwd());
-    const filed = fileTodo(db, { title, why: opt("--why"), evidence: opt("--evidence"), project, repoName: opt("--repo"), source: "inline", session: opt("--session") ?? null });
+    const filed = fileTodo(db, { title, why: opt("--why"), evidence: opt("--evidence"), project, repoName: opt("--repo"), source: "inline", session: opt("--session") ?? process.env.CLAUDE_CODE_SESSION_ID ?? null });
     if ("rejected" in filed) {
       console.error(`todo add: rejected (${filed.rejected}). Name the repo with --repo <dir name>; evidence needs a file in that repo, a commit in it, or a Gitee id. Temp paths do not count.`);
       process.exit(1);
@@ -357,6 +381,15 @@ if (import.meta.main) {
     for (const r of listDecisions(db)) console.log(`${r.id} [${r.decision.kind}] ${r.decision.question}\n${r.decision.options.map((o, i) => `  ${i + 1}. ${o}`).join("\n")}`);
   } else if (cmd === "decide" && rest[0] && rest[1]) {
     console.log(`todo: ${decide(db, rest[0], rest[1])}`);
+  } else if (cmd === "keep" && rest[0]) {
+    const why = opt("--why");
+    const sid = process.env.CLAUDE_CODE_SESSION_ID;
+    if (!why) { console.error('todo keep: --why "<what you checked; what blocks it>" is required'); process.exit(1); }
+    if (sid && !(rest[0] in readSweep(sid).seen)) {
+      console.error("todo keep: not yet. Finish your work; the Stop hook then hands this session's items back. Read the code and try the fix first; keep is for what only the user can clear after that.");
+      process.exit(1);
+    }
+    console.log(keepTodo(db, rest[0], why) ? `todo: kept ${rest[0]} for the user's call` : `todo: ${rest[0]} not open`);
   } else if (cmd === "claim" && rest[0]) {
     // A session working an item marks it so the nightly autopilot skips it; autopilot drops claims older than 3 days.
     const ok = db.query(`UPDATE todos SET run_id = ? WHERE id = ? AND status = 'open'`).run(`session:${new Date().toISOString().slice(0, 10)}`, rest[0]).changes > 0;
@@ -364,7 +397,7 @@ if (import.meta.main) {
   } else if (cmd === "reopen" && rest[0]) {
     console.log(reopenTodo(db, rest[0]) ? `todo: reopened ${rest[0]}` : `todo: ${rest[0]} already open or unknown`);
   } else {
-    console.error("usage: todo.ts add --title <t> [--why] [--evidence] [--repo] [--project] [--session] | list [--project] [--all] [--json] | close <id> [--by] | dismiss <id> | claim <id> | reopen <id> | check | decisions | decide <id> <n|dismiss>");
+    console.error("usage: todo.ts add --title <t> [--why] [--evidence] [--repo] [--project] [--session] | list [--project] [--all] [--json] | close <id> [--by] | dismiss <id> | keep <id> --why | claim <id> | reopen <id> | check | decisions | decide <id> <n|dismiss>");
     process.exit(1);
   }
   } catch (e) {
