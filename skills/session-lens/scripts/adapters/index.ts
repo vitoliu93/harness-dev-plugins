@@ -1,4 +1,4 @@
-import { readdirSync, existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Adapter } from "../events.ts";
@@ -89,6 +89,59 @@ function findCodex(id: string): SessionSource | null {
 }
 
 const finders: ((id: string) => SessionSource | null)[] = [findClaude, findCodex];
+
+function newest(files: string[]): string | null {
+  let best: string | null = null;
+  let bestTime = -1;
+  for (const file of files) {
+    const time = statSync(file).mtimeMs;
+    if (time > bestTime) {
+      best = file;
+      bestTime = time;
+    }
+  }
+  return best;
+}
+
+function head(file: string, bytes: number): string {
+  const fd = openSync(file, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(bytes);
+    return buffer.subarray(0, readSync(fd, buffer, 0, bytes, 0)).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function latestClaude(cwd: string): string | null {
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "projects");
+  const files: string[] = [];
+  walk(path.join(root, cwd.replace(/[^a-zA-Z0-9]/g, "-")), 0, (file) => {
+    if (file.endsWith(".jsonl")) files.push(file);
+    return false;
+  });
+  return newest(files);
+}
+
+function latestCodex(cwd: string): string | null {
+  const root = path.join(process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex"), "sessions");
+  const files: string[] = [];
+  walk(root, 4, (file) => {
+    if (/^rollout-.*\.jsonl$/.test(path.basename(file))) files.push(file);
+    return false;
+  });
+  files.sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs);
+  const needle = JSON.stringify(cwd);
+  return files.slice(0, 40).find((file) => head(file, 4096).includes(`"cwd":${needle}`)) ?? null;
+}
+
+/** The id of the session last written to in a working directory, or null. */
+export function latest(cwd: string): string | null {
+  const file = newest([latestClaude(cwd), latestCodex(cwd)].filter((found): found is string => found !== null));
+  if (file === null) return null;
+  const name = path.basename(file, ".jsonl");
+  return /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(name)?.[0] ?? name;
+}
 
 /** Finds the log of a session by its id, or by a prefix of at least 8 characters. */
 export function locate(id: string): SessionSource | null {

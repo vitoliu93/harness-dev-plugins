@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 // session-lens: opens a live page for one agent session.
-//   bun serve.ts <session-id> [--no-open]   start the local server if needed, print the URL, open it
+//   bun serve.ts [session-id] [--no-open]   start the local server if needed, print the URL, open it
+//                                           without an id: the session last written to in this directory
 //   bun serve.ts --daemon                   the server itself
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SeqEvent } from "./events.ts";
-import { locate } from "./adapters/index.ts";
+import { latest, locate } from "./adapters/index.ts";
 import { Session, type Listener } from "./tail.ts";
 
-const STATE = process.env.SESSION_LENS_STATE ?? path.join(os.tmpdir(), "session-lens-daemon.json");
 const DIST = path.resolve(import.meta.dir, "../dist");
 const POLL_MS = 700;
 const BATCH = 400;
@@ -32,6 +32,10 @@ function buildStamp(): string {
   }
   return `${DIST}@${Math.round(latest)}`;
 }
+
+/** One server for each installed copy: copies of the skill do not replace each other. */
+const STATE = process.env.SESSION_LENS_STATE
+  ?? path.join(os.tmpdir(), `session-lens-${Bun.hash(DIST).toString(36)}.json`);
 
 function contentType(file: string): string {
   if (file.endsWith(".js")) return "text/javascript; charset=utf-8";
@@ -152,9 +156,9 @@ async function healthyPort(): Promise<number | null> {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes("--daemon")) return daemon();
-  const id = args.find((arg) => !arg.startsWith("--"));
-  if (id === undefined) {
-    console.error("usage: bun serve.ts <session-id> [--no-open]");
+  const id = args.find((arg) => !arg.startsWith("--")) ?? latest(process.cwd());
+  if (id === null) {
+    console.error("no session found for this directory; usage: bun serve.ts <session-id> [--no-open]");
     process.exit(2);
   }
   const source = locate(id);

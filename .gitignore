@@ -3,3 +3,6 @@ skills/lark-*
 __pycache__/
 evals/results/
 skills/ccobs/scripts/obs.db*
+# The built session-lens page ships with the skill.
+!skills/session-lens/dist/
+!skills/session-lens/dist/**
