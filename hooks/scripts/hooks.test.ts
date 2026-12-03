@@ -250,3 +250,42 @@ test("skill-path-fallback: deny bare placeholder, allow single-quoted and quoted
   expect(await denied(`cat <<"X" > f\n${P}\nX\necho ok`)).toBe(false);
   expect(await denied(`cat <<-\\X\n\t${P}\n\tX\nbun ${P}/y.ts`)).toBe(true); // body stripped, line after it still checked
 }, TIMEOUT);
+
+test("todo-sweep: hands back this session's parked items, 5 rounds a chain, 5 times an item, keep only after a hand-back", async () => {
+  const d = tmp();
+  try {
+    const repo = join(d, "roots", "demo");
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+    Bun.spawnSync(["sh", "-c", "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm init"], { cwd: repo });
+    const env = { CCOBS_DIR: join(d, "obs"), TODO_REPO_ROOTS: join(d, "roots"), CLAUDE_CODE_SESSION_ID: "s1", DEVKIT_DELEGATED: "" };
+    mkdirSync(env.CCOBS_DIR);
+    const cli = (...a: string[]) => spawnHook(["bun", join(HERE, "../../skills/ccobs/scripts/todo.ts"), ...a], "", env);
+    const add = async (title: string) => /added (t-\w+)/.exec((await cli("add", "--title", title, "--repo", "demo", "--evidence", "a.ts:1")).stdout)![1];
+    const stop = (session_id: string, stop_hook_active = false, extra = {}) => run("todo-sweep.ts", { session_id, stop_hook_active }, { ...env, ...extra });
+
+    expect(await stop("s1")).toBe("");
+    const a = await add("a 的值不对");
+    expect(await stop("other")).toBe("");
+    expect(await stop("s1", false, { DEVKIT_DELEGATED: "1" })).toBe("");
+    expect((await cli("keep", a, "--why", "要用户定")).code).toBe(1); // not handed back yet
+    const first = JSON.parse(await stop("s1"));
+    expect(first.decision).toBe("block");
+    expect(first.reason).toContain("round 1 of 5");
+    expect(first.reason).toContain(a);
+    expect((await cli("keep", a, "--why", "读了 a.ts，改值要用户定口径")).stdout).toContain("kept");
+    expect(await stop("s1", true)).toBe("");
+
+    const b = await add("b 一直修不掉");
+    for (let i = 1; i <= 5; i++) expect(JSON.parse(await stop("s1", i > 1)).reason).toContain(`round ${i} of 5`);
+    expect(await stop("s1", true)).toBe(""); // chain used up: released
+    expect(await stop("s1")).toBe(""); // and never listed again
+    expect((await cli("list")).stdout).toContain(b); // still in the ledger
+
+    const c = await add("c 每次都是新的一串");
+    for (let i = 0; i < 5; i++) expect(JSON.parse(await stop("s1")).reason).toContain(c);
+    expect(await stop("s1")).toBe("");
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+}, 60_000);

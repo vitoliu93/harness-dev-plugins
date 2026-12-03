@@ -39,8 +39,10 @@ Detail for all three: [pipelines.md](references/pipelines.md).
   them with zero model calls. Preview with `--dry-run`. It rides the hourly
   launchd job, never the Stop hook.
 - **Todo ledger** — `scripts/todo.ts` keeps problems found but not handled.
-  Record only work an agent can finish alone, with a known repo and a live
-  anchor (IK id, commit, or a repo file). `reopen <id>` undoes a wrong close.
+  A session parks an item with `add` (known repo, live anchor: IK id, commit,
+  or a repo file); the todo-sweep Stop hook hands it back to be fixed before
+  the session ends. `keep <id> --why` moves what only the user can clear to
+  the decision queue. `reopen <id>` undoes a wrong close.
 - **Autopilot** — `scripts/autopilot.ts` runs nightly, lands open items on each
   repo's integration branch and deploys to test. Never production or a Desktop
   release. User decisions: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.

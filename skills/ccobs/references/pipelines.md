@@ -31,8 +31,15 @@ and closes items a session resolved (evidence required); `scripts/todo-review.ts
 runs daily at the end of the launchd chain: merges items one change fixes,
 dismisses steps only the user can do, then pushes the top 3, projects over
 `TODO_CAP` open items, stale items and automatic closes to Feishu
-(`${CCOBS_DIR}/notify.json`). Only work an agent can finish alone is recorded.
-`reopen <id>` undoes a wrong close.
+(`${CCOBS_DIR}/notify.json`). `reopen <id>` undoes a wrong close.
+
+In Claude Code, `add` stamps the item with `CLAUDE_CODE_SESSION_ID`. The Stop
+hook `hooks/scripts/todo-sweep.ts` blocks the stop while that session has open
+items of its own and lists them; the agent fixes and closes them. One block is
+one round. After 5 rounds in a chain of stops, or 5 hand-backs of one item, the
+rest stays open for the nightly autopilot and is not listed again
+(`${CCOBS_DIR}/todo-sweep/<session>.json`). `keep <id> --why` works only on an
+item the hook has handed back; it moves the item to the decision queue.
 
 An item needs a known repo and a live anchor (IK id, commit, or a repo file);
 `fileTodo` rejects the rest into `todo_rejects`.
