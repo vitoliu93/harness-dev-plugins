@@ -5,7 +5,7 @@ type Mem = {
   dir: string; sid: string; ticks: number; ticking: boolean
   member: core.Member | null; status: core.Status | null; dirty: boolean
   busy: boolean; flying: Map<string, core.Flying>
-  pendingSince: number; submitting: boolean; probeOut: Record<string, string>; probing: Set<string>; compacting: boolean
+  pendingSince: number; submitting: boolean; news: boolean; told: Record<string, { from: number | null; to: number }>; probeOut: Record<string, string>; probing: Set<string>; compacting: boolean
   gates: { mtime: number; list: core.Gate[] }
   entering: Promise<core.Member | null> | null
 }
@@ -158,6 +158,7 @@ async function watch($: any, mem: Mem, all: core.Status[]) {
   const last = base + '/wakes/' + cursor.wokeAt + '.md'
   const lastWake = mem.status?.dropped && await $.fs.exists(last) ? String(await $.fs.read(last)) : ''
   const d = core.diff(run, all.map(s => s.sid === mem.sid && mem.status ? mem.status : s), mem.probeOut, cursor, now, { reminds, lastWake })
+  mem.news = mem.busy && core.turnNews(all, cursor).events.length > 0
   if (!d.events.length) {
     mem.pendingSince = 0
     if (!stored || !core.sameCursor(cursor, d.next)) await $.fs.write(base + '/cursor.json', JSON.stringify(d.next))
@@ -179,6 +180,41 @@ async function wake($: any, mem: Mem, base: string, text: string, prev: core.Cur
   } catch {
     try { await $.fs.write(base + '/cursor.json', JSON.stringify(prev)) } catch {}
   } finally { mem.submitting = false }
+}
+
+// A worker turn that ends while the supervisor's own turn runs goes behind the supervisor's next tool result.
+// The turn then counts as told: no wake follows for it. With no later tool result, the wake comes as before.
+async function inTurn($: any, mem: Mem): Promise<string | null> {
+  if (!mem.news || !mem.member || mem.member.role !== 'sup') return null
+  mem.news = false
+  const base = core.runDir(mem.dir, mem.member.run)
+  const run = await readJson<core.Run>($, base + '/run.json')
+  if (!run || run.sup !== mem.sid) return null
+  const now = await $.clock.now()
+  const cursor = await readJson<core.Cursor>($, base + '/cursor.json') ?? core.emptyCursor(now)
+  const n = core.turnNews(await statuses($, mem, run.run), cursor)
+  if (!n.events.length) return null
+  const text = core.inTurnNote(run.run, n.events)
+  await $.fs.write(base + '/notes/' + now + '.md', text)
+  await $.fs.write(base + '/cursor.json', JSON.stringify({ ...cursor, turns: { ...cursor.turns, ...n.turns } }))
+  for (const [sid, to] of Object.entries(n.turns)) mem.told[sid] = { from: mem.told[sid]?.from ?? cursor.turns[sid] ?? null, to }
+  return text
+}
+
+// A turn that an error or an interrupt ended may not have read its notes: those turns go back to not told, and wake.
+async function untell($: any, mem: Mem) {
+  const told = mem.told; mem.told = {}
+  if (!mem.member || !Object.keys(told).length) return
+  const file = core.runDir(mem.dir, mem.member.run) + '/cursor.json'
+  const cursor = await readJson<core.Cursor>($, file)
+  if (!cursor) return
+  let changed = false
+  for (const [sid, t] of Object.entries(told)) {
+    if (cursor.turns[sid] !== t.to) continue
+    if (t.from === null) delete cursor.turns[sid]; else cursor.turns[sid] = t.from
+    changed = true
+  }
+  if (changed) await $.fs.write(file, JSON.stringify(cursor))
 }
 
 async function enter($: any, mem: Mem): Promise<core.Member | null> {
@@ -220,7 +256,9 @@ async function onTurn($: any, mem: Mem, e: any, end: boolean) {
     mem.status.activeAt = now
     if (end) {
       mem.flying.clear()
+      mem.news = false
       const reason = String(e.reason ?? '')
+      if (reason === 'error' || e.isAborted) await untell($, mem); else mem.told = {}
       Object.assign(mem.status, { state: 'idle', turnEndedAt: now, reason, answer: core.tail(String(e.answer ?? ''), 600), tool: null })
       if (reason === 'error' && mem.status.woken) mem.status.dropped = now
       else if (reason !== 'error') delete mem.status.dropped
@@ -260,7 +298,7 @@ async function adopt($: any, mem: Mem, command: string, r: any): Promise<string 
 }
 
 export const register: Register = (on) => {
-  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, probeOut: {}, probing: new Set(), compacting: false, gates: { mtime: -1, list: [] }, entering: null }
+  const mem: Mem = { dir: '', sid: '', ticks: 0, ticking: false, member: null, status: null, dirty: false, busy: false, flying: new Map(), pendingSince: 0, submitting: false, news: false, told: {}, probeOut: {}, probing: new Set(), compacting: false, gates: { mtime: -1, list: [] }, entering: null }
 
   on('session.start', async ($: any, e: any, next: any) => {
     const r = await next(e)
@@ -294,8 +332,8 @@ export const register: Register = (on) => {
     let r: any
     try { r = await next(ev) } finally { try { await onTool($, mem, e, true) } catch {} }
     try {
-      const note = e.tool === 'Bash' ? await adopt($, mem, String(e.command ?? ''), r) : null
-      if (note) return { ...r, context: [...(r.context ?? []), note] }
+      const notes = [e.tool === 'Bash' ? await adopt($, mem, String(e.command ?? ''), r) : null, r && !r.deny && !r.isEnd && !e.agentId ? await inTurn($, mem) : null].filter(Boolean)
+      if (notes.length) return { ...r, context: [...(r.context ?? []), ...notes] }
     } catch {}
     return r
   }).catch(($: any, e: any, next: any) => next(e))

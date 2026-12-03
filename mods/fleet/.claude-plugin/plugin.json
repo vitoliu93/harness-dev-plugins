@@ -1,6 +1,6 @@
 {
   "name": "dev-kit-fleet",
-  "version": "2.90.0",
+  "version": "2.91.0",
   "description": "Optional Claude Mod: the runtime for supervising and orchestrating agents (join, status, wake, steer, shared board, gate).",
   "author": {
     "name": "vito"

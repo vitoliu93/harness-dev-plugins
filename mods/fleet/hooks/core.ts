@@ -140,6 +140,25 @@ export function wakeEvents(text: string): string[] {
   return (end < 0 ? text : text.slice(0, end)).split('\n- ').slice(1).map(e => e.trimEnd()).filter(e => e && !e.startsWith(REDO))
 }
 
+function turnLine(s: Status): string {
+  const how = s.reason && s.reason !== 'answer' ? '（' + s.reason + '）' : ''
+  const again = s.state === 'working' ? '，已开始新回合' : ''
+  return s.name + ' 回合结束' + how + '（' + hms(s.turnEndedAt) + again + '）：' + (s.answer ? tail(s.answer, 400) : '没有文字回复')
+}
+// The worker turns that ended and the supervisor was not told of.
+export function turnNews(statuses: Status[], cursor: Cursor): { events: string[]; turns: Record<string, number> } {
+  const events: string[] = []; const turns: Record<string, number> = {}
+  for (const s of statuses) {
+    if (s.role !== 'worker' || s.turnEndedAt <= (cursor.turns[s.sid] ?? s.joinedAt)) continue
+    events.push(turnLine(s)); turns[s.sid] = s.turnEndedAt
+  }
+  return { events, turns }
+}
+// What the supervisor reads behind a tool result of its own running turn, in place of a wake.
+export function inTurnNote(run: string, events: string[]): string {
+  return '[fleet ' + run + '] 你这个回合进行期间：' + events.map(e => '\n- ' + e).join('') + '\n不会再为这几条另外叫醒你。'
+}
+
 export function diff(run: Run, statuses: Status[], probeOut: Record<string, string>, cursor: Cursor, now: number, more: { reminds?: Remind[]; lastWake?: string } = {}): { events: string[]; next: Cursor; heartbeat: boolean } {
   const next: Cursor = { turns: { ...cursor.turns }, stalls: { ...cursor.stalls }, probes: { ...cursor.probes }, wokeAt: cursor.wokeAt, ...(cursor.down ? { down: { ...cursor.down } } : {}), ...(cursor.lost ? { lost: [...cursor.lost] } : {}), ...(cursor.reminded ? { reminded: [...cursor.reminded] } : {}), ...(cursor.redo ? { redo: cursor.redo } : {}) }
   const events: string[] = []
@@ -147,9 +166,7 @@ export function diff(run: Run, statuses: Status[], probeOut: Record<string, stri
   for (const s of workers) {
     const seen = cursor.turns[s.sid] ?? s.joinedAt
     if (s.turnEndedAt > seen) {
-      const how = s.reason && s.reason !== 'answer' ? '（' + s.reason + '）' : ''
-      const again = s.state === 'working' ? '，已开始新回合' : ''
-      events.push(s.name + ' 回合结束' + how + '（' + hms(s.turnEndedAt) + again + '）：' + (s.answer ? tail(s.answer, 400) : '没有文字回复'))
+      events.push(turnLine(s))
       next.turns[s.sid] = s.turnEndedAt
     }
     if (s.state === 'working' && now - s.activeAt > run.stallSec * 1000 && cursor.stalls[s.sid] !== s.activeAt) {

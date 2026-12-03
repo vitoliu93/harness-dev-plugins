@@ -21,6 +21,12 @@ member session, the Mod:
   sends nothing: a run that waits on people costs no tokens. Changes within
   the settle window (20 s) arrive as one prompt; a wake waits for the
   supervisor's own turn to end;
+- **reports inside a running turn**: a worker turn that ends while the
+  supervisor's own turn runs goes behind the supervisor's next tool result as
+  a `[fleet <run>]` note. That turn then counts as told and starts no new
+  supervisor turn. With no later tool result in the turn, the wake comes as
+  before. When an error or an interrupt ends that supervisor turn, the wake
+  follows after all;
 - **reminds once**: `fleet remind <run> <30m|2h|HH:MM> <text>` wakes the
   supervisor one time at that moment, for what depends on time and not on a
   signal (a nudge for a thread with no reply, a look tomorrow morning);
@@ -76,6 +82,7 @@ Each file has one writer.
 | `runs/<run>/status/<session id>.json` — state, last answer, tool in flight, steer receipts | that session's Mod |
 | `runs/<run>/cursor.json` — what the supervisor was already told | the supervisor's Mod |
 | `runs/<run>/wakes/<ms>.md` — each wake prompt as sent | the supervisor's Mod |
+| `runs/<run>/notes/<ms>.md` — each note sent inside a supervisor turn | the supervisor's Mod |
 | `runs/<run>/steer/<id>.<target>.md`, `.try`, `.sent` | `fleet.ts`; the Mod records tries and marks it sent |
 | `runs/<run>/remind/<id>.json` — due time and text | `fleet.ts`; the cursor records which ones fired |
 | `runs/<run>/board.md` — shared facts and gate rules | the supervisor |
@@ -95,6 +102,8 @@ and would otherwise repeat sends.
   An edit or a recall is not reported.
 - A signal that cannot be read for 2 minutes is reported once in a wake and
   listed by `fleet status`.
+- Only a worker's turn end goes inside the supervisor's running turn. A signal
+  change, a reminder, a stall and a heartbeat still wait for the turn to end.
 - No heartbeat comes while the workers are idle. A channel with no `--chat`,
   `--ref` or `--probe` is not watched at all; a deadline needs a reminder.
 - A wake lost to an API error is sent again three times. After that it waits

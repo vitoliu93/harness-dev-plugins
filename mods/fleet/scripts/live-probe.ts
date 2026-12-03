@@ -125,6 +125,18 @@ try {
   check('remind: 到期叫醒一次，带上原话', rm.code === 0 && late.filter(x => /提醒到期/.test(x.text)).length === 1 && late.some(x => /海豚/.test(x.text)), rm.out.trim().slice(0, 80) + ' / ' + late.length + ' 条唤醒')
   check('heartbeat: 全员空闲时超过间隔也不叫醒', !late.some(x => /心跳/.test(x.text)), late.map(x => x.text.split('\n')[1]).join(' | ').slice(0, 200))
 
+  const n4 = wakes().length
+  const notes = () => existsSync(base + '/notes') ? readdirSync(base + '/notes').map(f => readFileSync(base + '/notes/' + f, 'utf8')) : []
+  prompt(SUP, '依次运行 4 条 Bash 命令，一条一条跑，不要合并，不要后台运行，每条都是 `python3 -c "import time; time.sleep(8); print(1)"`。全部结束后回复：期间收到的每条 fleet 消息里的口令，没有就回复「无」。')
+  await sleep(6000)
+  prompt(WRK, '不用任何工具，只回复这一句：口令是「白鹭」')
+  await until(() => notes().some(x => x.includes(WRK + ' 回合结束')), 60)
+  await sleep(10000); await idle(SUP, 90)
+  const note = notes().find(x => x.includes(WRK + ' 回合结束'))
+  check('in-turn: 监督者干活期间结束的回合随它的工具结果送达，带上回答', !!note && /白鹭/.test(note) && /白鹭/.test(String(status(sup.sid)?.answer)), (note ?? 'no note').split('\n')[1]?.slice(0, 80) + ' / ' + String(status(sup.sid)?.answer).slice(-60).replace(/\n/g, ' '))
+  await sleep(40000)
+  check('in-turn: 送达后不再为这个回合叫醒', !wakes().slice(n4).some(x => x.text.includes(WRK + ' 回合结束')), wakes().slice(n4).map(x => x.text.split('\n')[1]).join(' | ').slice(0, 200))
+
   const cl = sh(['bun', cli, 'close', 'probe'], { FLEET_DIR: fleet })
   await sleep(12000)
   check('close: 成员文件清掉，任务目录归档，之后没有文件被写回', cl.code === 0 && !existsSync(base) && readdirSync(fleet + '/members').length === 0)
