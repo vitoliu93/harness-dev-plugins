@@ -1,6 +1,6 @@
 # session-lens page
 
-Source of the page that `skills/session-lens` serves. The skill ships the built page in `skills/session-lens/dist`; this folder is not loaded at run time.
+Source of the page that `skills/session-lens` serves. The built page is not in the repository. `skills/session-lens/scripts/serve.ts` builds it into `skills/session-lens/dist` on first use and again when anything here changes.
 
 ```bash
 cd apps/session-lens
@@ -8,7 +8,7 @@ bun install
 bun build.ts        # writes skills/session-lens/dist
 ```
 
-Rebuild and commit `dist` after every change here or in `vendor/`.
+Run these by hand only when the automatic build fails, for example in a sandbox without network access.
 
 ## Layout
 

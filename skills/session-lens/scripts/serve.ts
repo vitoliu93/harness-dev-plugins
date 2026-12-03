@@ -3,7 +3,7 @@
 //   bun serve.ts [session-id] [--no-open]   start the local server if needed, print the URL, open it
 //                                           without an id: the session last written to in this directory
 //   bun serve.ts --daemon                   the server itself
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { SeqEvent } from "./events.ts";
@@ -11,6 +11,8 @@ import { latest, locate } from "./adapters/index.ts";
 import { Session, type Listener } from "./tail.ts";
 
 const DIST = path.resolve(import.meta.dir, "../dist");
+const APP = path.resolve(import.meta.dir, "../../../apps/session-lens");
+const SOURCE_STAMP = path.join(DIST, ".source");
 const POLL_MS = 700;
 const BATCH = 400;
 const IDLE_EXIT_MS = 30 * 60_000;
@@ -140,6 +142,52 @@ function daemon(): void {
   }, POLL_MS);
 }
 
+/** A hash of everything the page is built from. */
+function sourceHash(): string {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else files.push(full);
+    }
+  };
+  for (const dir of ["src", "vendor"]) walk(path.join(APP, dir));
+  for (const name of ["build.ts", "bun.lock", "package.json", "tsconfig.json"]) files.push(path.join(APP, name));
+  let hash = 0n;
+  for (const file of files.sort()) hash = BigInt(Bun.hash(readFileSync(file), hash));
+  return hash.toString(36);
+}
+
+/** The built page is not in the repository: build it here on first use and after every source change. */
+function ensureBuilt(): void {
+  const manual = `cd "${APP}" && bun install --frozen-lockfile && bun build.ts`;
+  if (!existsSync(path.join(APP, "build.ts"))) {
+    if (existsSync(path.join(DIST, "index.html"))) return;
+    console.error(`the page source is missing: ${APP}`);
+    process.exit(1);
+  }
+  const want = sourceHash();
+  try {
+    if (readFileSync(SOURCE_STAMP, "utf8") === want) return;
+  } catch {}
+  console.error("building the page (first run or after an update)...");
+  let failure = "";
+  for (const step of [["bun", "install", "--frozen-lockfile"], ["bun", "build.ts"]]) {
+    const run = Bun.spawnSync(step, { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    if (run.exitCode === 0) continue;
+    failure = `${run.stdout.toString()}${run.stderr.toString()}`.trim();
+    break;
+  }
+  if (failure === "") {
+    writeFileSync(SOURCE_STAMP, want);
+    return;
+  }
+  console.error(failure);
+  console.error(`the page did not build. Run this in a terminal with network access, then run the command again:\n  ${manual}`);
+  process.exit(1);
+}
+
 async function healthyPort(): Promise<number | null> {
   try {
     const state = JSON.parse(readFileSync(STATE, "utf8"));
@@ -167,6 +215,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const full = path.basename(source.file).replace(/\.jsonl$/, "").replace(/^rollout-.*?-(?=[0-9a-f]{8}-[0-9a-f]{4}-)/, "");
+  ensureBuilt();
   let port = await healthyPort();
   if (port === null) {
     Bun.spawn(["bun", import.meta.path, "--daemon"], { stdio: ["ignore", "ignore", "ignore"], detached: true }).unref();
