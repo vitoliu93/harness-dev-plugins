@@ -61,6 +61,7 @@ mod 接口是 EARLY ACCESS，每个版本都可能变，仓库里不存它的文
 
 - 代码改完、`## 检查` 里的命令全部通过后，直接 commit 并 push 到 origin/main，不用等用户再单独说一次。
 - 每次发布把所有版本位置改成同一版本，再提交和推送，否则客户端可能无法发现更新。位置不止三处：`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`.claude-plugin/marketplace.json` 的 `metadata.version` 与**每个** `plugins` 条目，以及每个子插件自己的 `.claude-plugin/plugin.json`（现为 `mods/jev/`、`mods/fleet/`）。
+- 构建产物不进仓库。技能需要构建产物时，脚本在用户机器上首次运行时构建，构建失败时打印可手动执行的命令。
 - `skills/` 只通过插件分发，不要在 `~/.agents/skills` 创建软链接。
 - `vito-agents` marketplace 托管 `dev-kit` 和它的子插件 `dev-kit-jev`（`mods/jev/`）、`dev-kit-fleet`（`mods/fleet/`）。`study-kit` 已在 2026-07-28 合入本仓库，不需要跨仓库同步。
 - 本仓库公开。技能示例引用真实会话时，函数名、工单号、模块名和人名必须改成虚构内容，只保留示例结构。
