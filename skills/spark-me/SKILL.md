@@ -2,7 +2,9 @@
 name: spark-me
 description: >-
   Cut a fuzzy hunch, inner knot, or half-formed decision down to its real question by routing it to one to three thinkers.
-  Use when the user brings a vague idea, unexplained inner friction, or a question about what an inner state such as calm or focus really is, or says spark me/智囊团/破雾/请教贤者.
+  Use for /spark-me.
+argument-hint: "[question | mode | thinkers]"
+disable-model-invocation: true
 metadata:
   kind: atom
 ---
