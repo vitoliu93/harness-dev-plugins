@@ -42,10 +42,24 @@ watch or steer. If the work needs more agents and you launch them, load
   or stalls past budget (default 1h): interrupt, trim or reorder, and confirm
   the steer took effect.
 
+## Brief the agent, do not relay
+
+- The user and stakeholders talk to you with context the agent does not have.
+  Never forward their words as the instruction. Write the steer in your own
+  words: the goal it serves, what they mean by it in this run, what is in and
+  out of scope, and what done looks like. An agent that saw none of this
+  conversation must be able to act on it alone.
+- Fill in what was left unsaid from the run's goal, the ledger, and what you
+  verified. Mark a guess as yours. Ask the user first only when a wrong guess
+  cannot be undone.
+- When one message covers more than one job, split or reorder the work and
+  say which agent does each part.
+- Quote the user only where the agent needs their authority for a decision:
+  one short line after the brief.
+
 ## Clear external blockers
 
-- Turn gaps into plain questions with numbers and options; turn replies into
-  exact specs for the agent.
+- Turn gaps into plain questions with numbers and options.
 - Nudge unanswered threads after the agreed interval (default 30m), only
   inside granted authority.
 - Run one-off probes yourself (browser checks via the host's configured
