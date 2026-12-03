@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@deepseek-ai/dsh-client-ui-primitives": [
+        "./src/primitives.ts"
+      ],
+      "@deepseek-ai/dsh-util-workspace-path": [
+        "./vendor/dsh/util-workspace-path/index.ts"
+      ],
+      "@deepseek-ai/dsh-util-values": [
+        "./vendor/dsh/util-values/index.ts"
+      ],
+      "@deepseek-ai/dsh-util-code-language": [
+        "./vendor/dsh/util-code-language/index.ts"
+      ],
+      "@deepseek-ai/dsh-llm/assistant-stream": [
+        "./src/shims/assistant-stream.ts"
+      ]
+    }
+  }
+}

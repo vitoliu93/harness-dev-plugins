@@ -1,0 +1,5 @@
+interface:
+  display_name: Session Lens
+  short_description: Open a live page with one session's trajectory and statistics
+policy:
+  allow_implicit_invocation: false
