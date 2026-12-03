@@ -1,0 +1,5 @@
+interface:
+  display_name: Spark Me
+  short_description: Cut a fuzzy hunch, inner knot, or half-formed decision down to its real question with one to three thinkers
+policy:
+  allow_implicit_invocation: false

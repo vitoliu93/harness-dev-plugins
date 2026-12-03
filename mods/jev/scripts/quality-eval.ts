@@ -13,7 +13,6 @@ const cases: Case[] = [
   { name: "ccobs", prompt: "把最近的会话 ingest 进 obs.db，然后给我看用量统计", want: ["ccobs"] },
   { name: "orchestrate", prompt: "这个任务需要调研、开发、审核几个角色一起干，帮我组队推进到完成", want: ["orchestrate"], ok: ["use-agents", "ceo-mode"] },
   { name: "fleet-check", prompt: "给整个技能集做一次健康检查：风格、重叠、过期、触发评测都跑一遍", want: ["skill-forge"] },
-  { name: "spark-me", prompt: "破雾：我总觉得手上这件事有价值，但说不清价值在哪，也不知道怎么下手", want: ["spark-me"], ok: ["roundtable"] },
   { name: "use-html", prompt: "用一页 HTML 帮我看懂这个仓库的模块怎么互相调用", want: ["use-html"] },
   { name: "use-agents", prompt: "起一个独立的 opus agent 去跑测试，给我启动命令，顺便告诉我它的定义文件在哪", want: ["use-agents"], ok: ["orchestrate", "herdr"] },
   { name: "context-audit", prompt: "审一下 CLAUDE.md 和常驻上下文，把不该常驻的内容挪走", want: ["context-audit"] },

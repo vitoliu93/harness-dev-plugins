@@ -50,7 +50,7 @@ Restart the session. Skills load as `dev-kit:<skill>` (for example,
 | chief-of-staff | Supervise running coding agents, verify primary evidence, and clear external blockers (`/chief-of-staff`). |
 | in-your-own-words | Restate in your own words what the user's goals and problem are (`/in-your-own-words`). |
 | self-profile | Profile the user from their own session history as one chart-first HTML page. |
-| spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question. |
+| spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
 
 Moved out (v2.0): `ship` → `kox-agent-plugins`.
 

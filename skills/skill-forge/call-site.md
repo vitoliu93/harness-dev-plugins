@@ -14,7 +14,7 @@
 | orchestrate | sop | "编排角色/fan out/advisor+programmer+audit/独立复核" · 模型主动(准备多角色协作或运行行为改动验收前) | ①③ |
 | grill-me | atom | advanced-plan new · ship Stage 2 · "grill me/盘问/blindspot" | ①③ |
 | skill-forge | meta | debrief 候选毕业 · "铸造/建 skill" · skill-atlas-guard(commit 碰 skills/) · "skill 体检/review" | ①②③ |
-| spark-me | atom | "spark me/智囊团/破雾/请教贤者" · 模糊直觉、说不清的内耗、抽象向内问题 | ③ |
+| spark-me | atom | /spark-me（手动调用，模糊直觉、说不清的内耗、抽象向内问题） | ③ |
 | use-html | atom | 看懂概念/仓库/流程/文档 · 复盘/汇报 · 模型主动(图比文字讲得清时) | ①③ |
 | context-audit | meta | "audit CLAUDE/整理文档" | orphan · 月度卫生(豁免) |
 | self-profile | sop | /self-profile · 定时自我复盘(月度) | ②③ |
