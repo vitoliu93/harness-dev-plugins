@@ -77,6 +77,14 @@ describe('diff', () => {
     expect(a.events[0]).toContain('w-alpha 回合结束')
     expect(core.diff(run, [s], {}, a.next, 7000).events).toEqual([])
   })
+  test('turn news lists the turns the cursor has not seen, and a note carries them', () => {
+    const s = st({ turnEndedAt: 5000, answer: '做完了' })
+    const n = core.turnNews([s, st({ sid: 'S', role: 'sup', turnEndedAt: 9000 })], core.emptyCursor(1000))
+    expect(n.turns).toEqual({ [s.sid]: 5000 })
+    expect(core.inTurnNote('r', n.events)).toContain('[fleet r] ')
+    expect(core.inTurnNote('r', n.events)).toContain('w-alpha 回合结束')
+    expect(core.turnNews([s], { ...core.emptyCursor(1000), turns: n.turns }).events).toEqual([])
+  })
   test('a turn that ended before the member joined is not news', () => {
     expect(core.diff(run, [st({ joinedAt: 9000, turnEndedAt: 5000 })], {}, core.emptyCursor(1000), 9500).events).toEqual([])
   })
