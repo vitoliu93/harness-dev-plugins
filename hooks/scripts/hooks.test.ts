@@ -269,6 +269,8 @@ test("todo-sweep: hands back this session's parked items, 5 rounds a chain, 5 ti
     expect(await stop("other")).toBe("");
     expect(await stop("s1", false, { DEVKIT_DELEGATED: "1" })).toBe("");
     expect((await cli("keep", a, "--why", "要用户定")).code).toBe(1); // not handed back yet
+    expect((await cli("dismiss", a)).code).toBe(1); // its own item leaves by a fix or keep
+    expect((await cli("close", a)).code).toBe(1);
     const first = JSON.parse(await stop("s1"));
     expect(first.decision).toBe("block");
     expect(first.reason).toContain("round 1 of 5");

@@ -72,14 +72,14 @@ export const TODO_CAP = 20;
 const norm = (s: string) => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 export const dedupeKey = (project: string | null | undefined, title: string) => `${project ?? ""}|${norm(title)}`;
 
-/** Returns the new id, or null when an open twin exists or this session already filed it (distill reruns stay idempotent). */
+/** Returns the new id, or null when an open twin exists or distill already filed it from this session (reruns stay idempotent). */
 export function addTodo(db: Database, t: Todo): string | null {
   const title = flat(t.title, 200) ?? "";
   if (!title) return null;
   const key = dedupeKey(t.project, title);
   return db.transaction(() => {
     // A dismissed item stays dismissed for a while; a done one may come back (fixed, then broke again).
-    const dup = db.query(`SELECT id FROM todos WHERE dedupe_key = ?1 AND (status = 'open' OR (source_session IS NOT NULL AND source_session = ?2)
+    const dup = db.query(`SELECT id FROM todos WHERE dedupe_key = ?1 AND (status = 'open' OR (source = 'distill' AND source_session IS NOT NULL AND source_session = ?2)
       OR (status = 'dismissed' AND closed_at >= ?3)) LIMIT 1`).get(key, t.session ?? null, new Date(Date.now() - DISMISS_MEMORY_DAYS * 86_400_000).toISOString());
     if (dup) return null;
     const id = "t-" + crypto.randomUUID().slice(0, 8);
@@ -370,6 +370,12 @@ if (import.meta.main) {
     if (rest.includes("--json")) console.log(JSON.stringify(rows));
     else for (const r of rows) console.log(`${r.id} [${r.status}] ${r.title}${r.evidence ? `  ← ${r.evidence}` : ""}`);
   } else if ((cmd === "close" || cmd === "dismiss") && rest[0]) {
+    // What this session parked leaves by a fix or by keep, not by a bare close.
+    const sid = process.env.CLAUDE_CODE_SESSION_ID;
+    if (sid && (cmd === "dismiss" || !opt("--by")) && db.query(`SELECT 1 FROM todos WHERE id = ? AND status = 'open' AND source = 'inline' AND source_session = ?`).get(rest[0], sid)) {
+      console.error(`todo ${cmd}: this session parked ${rest[0]}. Fix it and close with --by "<commit>" (or --by "<why it is not a problem>" once you checked), or keep it with --why.`);
+      process.exit(1);
+    }
     const ok = closeTodo(db, rest[0], cmd === "close" ? "done" : "dismissed", opt("--by") ? `evidence:${opt("--by")}` : "user");
     console.log(ok ? `todo: ${cmd === "close" ? "closed" : "dismissed"} ${rest[0]}` : `todo: ${rest[0]} not open`);
   } else if (cmd === "check") {
