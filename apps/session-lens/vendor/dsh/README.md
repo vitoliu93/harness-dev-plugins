@@ -10,10 +10,19 @@ Source: https://github.com/deepseek-ai/deepseek-harness at commit `fcc0ad4621725
 | `util-values/` | `packages/util/values/src` |
 | `theme/` | `packages/client/ui-theme/src/styles` |
 
-Only the files the page imports are kept. Files are unchanged except:
+Only the files the page imports are kept. Files are unchanged except for `local.patch`:
 
 - `stats/StatsTable.tsx`: `COLUMNS` drops `ttft` and `tps`. Session logs do not record per-token times, so first-token latency and output speed cannot be measured.
 
 The page reaches the other harness packages through `paths` in `apps/session-lens/tsconfig.json`.
 
-To update: copy the same folders from a newer commit over these, apply the change above again, run `bun build.ts`, delete files the build no longer reads, and compare screenshots of both views.
+## Update
+
+```bash
+cd apps/session-lens
+bun sync.ts [commit]    # default: upstream HEAD
+```
+
+The script prints how the files the page uses changed, which ones moved or were deleted, and the diff of the two contract files that `src/model.ts` and `src/App.tsx` follow. It then copies the five folders, applies `local.patch`, adds missing npm packages and builds. Only after a good build does it remove the files the page does not import.
+
+When the build fails, fix `FOLDERS` in `sync.ts`, `tsconfig.json` paths or `src/`, then run `bun sync.ts --finish`. After you change a vendored file on purpose, run `bun sync.ts --save-patch` and describe the change above. Then run `bun test` and compare screenshots of both views on a real session.
