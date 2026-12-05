@@ -1,3 +1,3 @@
-export function assistantStreamFirstTokenTime(): number | null {
+export function assistantStreamFirstTokenTime(_message?: unknown): number | null {
   return null
 }
