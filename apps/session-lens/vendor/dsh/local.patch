@@ -1,0 +1,13 @@
+diff --git a/apps/session-lens/vendor/dsh/stats/StatsTable.tsx b/apps/session-lens/vendor/dsh/stats/StatsTable.tsx
+index 39a9c29..7c439b9 100644
+--- a/apps/session-lens/vendor/dsh/stats/StatsTable.tsx
++++ b/apps/session-lens/vendor/dsh/stats/StatsTable.tsx
+@@ -46,7 +46,7 @@ const DIFF_LINE_LIMIT = 300
+ /** Hover dwell before the prompt image preview opens. */
+ const IMAGE_PREVIEW_DELAY_MS = 200
+ /** Numeric columns in table order. */
+-export const COLUMNS = ['context', 'output', 'cache', 'ttft', 'model', 'tps', 'tool'] as const
++export const COLUMNS = ['context', 'output', 'cache', 'model', 'tool'] as const
+ 
+ /** One numeric column name. */
+ type NumericColumn = typeof COLUMNS[number]

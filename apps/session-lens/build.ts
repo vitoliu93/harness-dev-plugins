@@ -39,7 +39,7 @@ await Bun.write(
 </html>
 `,
 );
+const total = result.outputs.reduce((sum, file) => sum + Bun.file(file.path).size, 0);
 await rm(dist, { recursive: true, force: true });
 await rename(out, dist);
-const total = result.outputs.reduce((sum, file) => sum + file.size, 0);
 console.log(`${result.outputs.length} files, ${(total / 1024).toFixed(0)} KB`);

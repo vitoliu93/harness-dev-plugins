@@ -15,6 +15,6 @@ Run these by hand only when the automatic build fails, for example in a sandbox 
 - `skills/session-lens/scripts/events.ts`: the event contract. Each adapter in `scripts/adapters/` turns one agent's session log into these events.
 - `src/model.ts`: folds the events into the two snapshots the views read.
 - `src/App.tsx`: the page: header, view switch, and the props the views expect from their host.
-- `vendor/dsh`: the Trajectory and Statistics views and the components they use. See `vendor/dsh/README.md`.
+- `vendor/dsh`: the Trajectory and Statistics views and the components they use. `bun sync.ts` updates them from upstream. See `vendor/dsh/README.md`.
 
 To support another agent, add an adapter and a finder in `scripts/adapters/index.ts`. The page needs no change.
