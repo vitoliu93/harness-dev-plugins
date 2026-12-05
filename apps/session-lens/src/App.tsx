@@ -16,8 +16,8 @@ const translator = (dict: Dict) => (key: string, params?: Record<string, unknown
 const tTrajectory = translator(zh ? trajectoryLocale.zh : trajectoryLocale.en) as any;
 const tStats = translator(zh ? statsLocale.zh : statsLocale.en) as any;
 const label = zh
-  ? { trajectory: "轨迹", stats: "统计", live: "实时", offline: "已断开", waiting: "正在读取会话…", missing: "找不到这个会话" }
-  : { trajectory: "Trajectory", stats: "Statistics", live: "Live", offline: "Disconnected", waiting: "Reading session…", missing: "Session not found" };
+  ? { view: "视图", trajectory: "轨迹", stats: "统计", live: "实时", offline: "已断开", waiting: "正在读取会话…", missing: "找不到这个会话" }
+  : { view: "View", trajectory: "Trajectory", stats: "Statistics", live: "Live", offline: "Disconnected", waiting: "Reading session…", missing: "Session not found" };
 
 const REBUILD_MS = 400;
 const SESSION = { openState: "ready", loadingOlder: false, hasMore: false };
@@ -114,12 +114,12 @@ export function App() {
           <strong title={model.meta.title ?? sessionId}>{model.meta.title ?? sessionId}</strong>
           <span>{[model.meta.source, model.meta.model, shortPath(model.meta.cwd), sessionId.slice(0, 8)].filter(Boolean).join(" · ")}</span>
         </div>
-        <SegmentedControl options={options as any} value={view} onChange={(value: string) => setView(value as View)} />
+        <SegmentedControl id="lens-view" label={label.view} options={options} value={view} onChange={(next) => setView(next as View)} />
         <span className="lens-status" data-status={store.status}>
           <i />{store.status === "live" ? label.live : store.status === "offline" ? label.offline : ""}
         </span>
       </header>
-      <main className="lens-body">
+      <main className="lens-body" id={`lens-view-${view}-panel`} role="tabpanel" aria-labelledby={`lens-view-${view}`}>
         {empty
           ? <p className="lens-empty">{store.status === "missing" ? label.missing : label.waiting}</p>
           : view === "trajectory"
