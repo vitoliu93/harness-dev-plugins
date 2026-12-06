@@ -22,8 +22,10 @@ shape and route order are in [agent-config.md](references/agent-config.md).
 ## Start through Herdr
 
 Use Herdr by default, including when the caller is outside Herdr. Give the agent
-its own new tab so the user can inspect and take over its context. Follow
-[herdr.md](references/herdr.md) and return the agent name plus tab ID. Leave the
+its own new tab so the user can inspect and take over its context. Launch with
+`scripts/launch-agent.sh <name> @<alias> <label> <prompt-file>`: it resolves the
+route and the CLI flags for Claude Code, Codex, Antigravity CLI and pi. Follow
+[herdr.md](references/herdr.md) and return the agent name, tab ID and route ID. Leave the
 tab open for the caller. If Herdr is unavailable, stop with the error; do not
 silently switch transports.
 

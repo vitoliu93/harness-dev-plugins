@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# launch-agent.sh <name> <kind> <label> <prompt-file> [-- <native-agent-args>]
+# launch-agent.sh <name> <kind|@alias> <label> <prompt-file> [-- <native-agent-args>]
+#
+# @alias (e.g. @opus, @sol, @hydrogen, @glm-flash) resolves through scripts/route.ts:
+# agents.json route → herdr kind + the CLI's model/effort/permission flags. Extra args go after them.
+# LAUNCH_AGENT_EFFORT overrides the alias's effort for this run.
 #
 # The three-step Herdr launch from references/herdr.md, with its checks:
 #   tab create → (3s) → agent start → agent get (retry once) → prompt + Enter → status.
 # Prints one JSON line {agent_name, tab_id, pane_id, agent_status}. Exit 2 = agent never registered.
 # Sentinel is separate: scripts/wait-result.sh <name> <result-file> <marker> [timeout] [progress-file] [stall-seconds].
 set -euo pipefail
-[ $# -ge 4 ] || { echo "usage: launch-agent.sh <name> <kind> <label> <prompt-file> [-- <native-agent-args>]" >&2; exit 1; }
+[ $# -ge 4 ] || { echo "usage: launch-agent.sh <name> <kind|@alias> <label> <prompt-file> [-- <native-agent-args>]" >&2; exit 1; }
 name=$1; kind=$2; label=$3; prompt_file=$4; shift 4
 [ "${1:-}" = "--" ] && shift
 [ -f "$prompt_file" ] || { echo "prompt file not found: $prompt_file" >&2; exit 1; }
@@ -19,6 +23,16 @@ python3 -c 'import sys;open(sys.argv[1],"rb").read().decode("utf-8")' "$prompt_f
 command -v herdr >/dev/null || { echo 'Herdr is unavailable' >&2; exit 1; }
 # herdr 的命名规则；放在建 tab 之前，免得名字不合法却留下空 tab。
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "agent name '$name' invalid: must start with a lowercase letter, only [a-z0-9_-], 1-32 chars" >&2; exit 1; }
+
+route_id=
+if [[ $kind == @* ]]; then
+  eff=(); [ -n "${LAUNCH_AGENT_EFFORT:-}" ] && eff=(--effort "$LAUNCH_AGENT_EFFORT")
+  route_json=$(bun "$(dirname "$0")/route.ts" "$kind" ${eff[@]+"${eff[@]}"}) || exit 1
+  route_id=$(printf '%s' "$route_json" | python3 -c 'import sys,json; print(json.load(sys.stdin)["route_id"])')
+  kind=$(printf '%s' "$route_json" | python3 -c 'import sys,json; print(json.load(sys.stdin)["kind"])')
+  native=(); while IFS= read -r a; do native+=("$a"); done < <(printf '%s' "$route_json" | python3 -c 'import sys,json; print("\n".join(json.load(sys.stdin)["args"]))')
+  set -- "${native[@]}" "$@"
+fi
 
 ws=(); [ -n "${HERDR_WORKSPACE_ID:-}" ] && ws=(--workspace "$HERDR_WORKSPACE_ID")
 # DEVKIT_DELEGATED marks the agent as dispatched: dev-kit hooks meant for the user stay out of its context.
@@ -43,4 +57,8 @@ herdr agent prompt "$name" "$(cat "$prompt_file")" >/dev/null || {
 herdr agent send-keys "$name" Enter >/dev/null
 sleep 5
 status=$(herdr agent get "$name" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["agent"]["agent_status"])')
-printf '{"agent_name":"%s","tab_id":"%s","pane_id":"%s","agent_status":"%s"}\n' "$name" "$tab" "$pane" "$status"
+if [ -n "$route_id" ]; then
+  printf '{"agent_name":"%s","tab_id":"%s","pane_id":"%s","agent_status":"%s","route_id":"%s"}\n' "$name" "$tab" "$pane" "$status" "$route_id"
+else
+  printf '{"agent_name":"%s","tab_id":"%s","pane_id":"%s","agent_status":"%s"}\n' "$name" "$tab" "$pane" "$status"
+fi

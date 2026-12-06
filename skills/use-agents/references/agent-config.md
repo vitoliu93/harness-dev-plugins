@@ -32,7 +32,7 @@ This is personal machine state. Do not commit it and do not put API keys in it.
 ```
 
 Optional route field `args`: native flags the route always needs. Pass them on
-every launch, after `--` in `launch-agent.sh`, before any per-run flags.
+every launch, before any per-run flags. `launch-agent.sh @<alias>` adds them for you.
 Codex routes carry `--dangerously-bypass-hook-trust`; without it the hooks
 review dialog takes the input box and the first prompt is lost.
 
@@ -67,7 +67,7 @@ run beats the field.
 | claude | `--effort <level>` |
 | cursor-agent | part of the model ID; leave the field empty |
 | agy | part of the model ID; leave the field empty |
-| codex | model config; leave the field empty |
+| codex | `-c model_reasoning_effort=<level>`: none, minimal, low, medium, high, xhigh, max |
 
 ## Read order
 

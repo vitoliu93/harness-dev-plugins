@@ -6,13 +6,13 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { extractJson, piCall } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
+import { type Route, aliasRoutes, nativeArgs, quotaBlocked } from "../../use-agents/scripts/route.ts";
 
 const AGENTS_DIR = join(OBS_DIR, "agents");
 const QUOTA = join(AGENTS_DIR, "quota.json");
 const SCRIPTS = resolve(import.meta.dir, "../../use-agents/scripts");
-const REPROBE_MS = 20 * 3_600_000; // a quota wall with no stated reset gets one probe a night
 
-export type Route = { id: string; alias: string; kind: string; model: string; effort?: string };
+export { quotaBlocked, type Route };
 export type RoleChain = { alias: string; effort?: string }[];
 
 const ACCESS = /\b(401|402|403|429)\b|unauthori[sz]ed|forbidden|insufficient|quota|rate.?limit|credits? (are )?depleted|balance|overloaded|ECONN|fetch failed|network error|usage limit|hit your .*limit/i;
@@ -23,26 +23,9 @@ export const isQuotaError = (s: string) => QUOTA_ERR.test(s);
 const readQuota = (): any => { try { return JSON.parse(readFileSync(QUOTA, "utf8")); } catch { return { version: 1, routes: {} }; } };
 function writeQuota(q: any): void { writeFileSync(QUOTA, JSON.stringify(q, null, 2) + "\n", { mode: 0o600 }); }
 
-/** Reset passed, or no reset stated and it has been a while: worth one probe. */
-export function quotaBlocked(e: { limited_at?: string; reset_at?: string | null } | undefined, now = Date.now()): boolean {
-  if (!e) return false;
-  if (e.reset_at) return Date.parse(e.reset_at) > now;
-  return now - Date.parse(e.limited_at ?? "") < REPROBE_MS;
-}
-
 /** Each alias's own routes (normal first), then the next alias. Pure, so the order can be tested. */
 export function expandChain(chain: RoleChain, agents: any, quota: any, skip: Set<string>, now = Date.now()): Route[] {
-  const out: Route[] = [];
-  for (const { alias, effort } of chain) {
-    const a = agents.agents?.[alias];
-    if (!a) continue;
-    const ordered = [...a.routes.filter((r: any) => r.use === "normal"), ...a.routes.filter((r: any) => r.use !== "normal")];
-    for (const r of ordered) {
-      if (skip.has(r.id) || quotaBlocked(quota.routes?.[r.id], now)) continue;
-      out.push({ id: r.id, alias, kind: r.kind, model: r.model, effort: effort ?? a.effort ?? undefined });
-    }
-  }
-  return out;
+  return chain.flatMap(({ alias, effort }) => aliasRoutes(alias, agents, quota, skip, effort, now));
 }
 
 function probeCmd(r: Route): string[] {
@@ -54,11 +37,6 @@ async function probe(r: Route): Promise<string | null> {
   const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   const code = await p.exited;
   return code === 0 && /ok/i.test(o) ? null : `probe exit ${code}: ${(e || o).slice(-200) || "timeout"}`;
-}
-
-function nativeArgs(r: Route): string[] {
-  if (r.kind === "pi") return ["--model", r.model, ...(r.effort ? ["--thinking", r.effort] : [])];
-  return ["--model", r.model, "--permission-mode", "auto", ...(r.effort ? ["--effort", r.effort] : [])];
 }
 
 export type RunOpts = { role: string; name: string; label: string; cwd: string; promptFile: string; resultFile: string; marker: string; timeoutMin: number; chain: RoleChain; skip: Set<string>; beforeRetry?: () => void };
