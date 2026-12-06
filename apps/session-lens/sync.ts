@@ -18,8 +18,9 @@ const UPSTREAM = "https://github.com/deepseek-ai/deepseek-harness";
 const FOLDERS: Record<string, string> = {
   trajectory: "packages/client/ui-trajectory/src/client",
   stats: "packages/experimental/client-ui-stats/src/client",
-  primitives: "packages/client/ui-primitives/src",
+  primitives: "packages/client/ui-primitives/src/client",
   "util-values": "packages/util/values/src",
+  "util-code-language": "packages/util/code-language/src",
   theme: "packages/client/ui-theme/src/styles",
 };
 const CONTRACTS = ["trajectory/trajectory-contract.ts", "stats/stats-contract.ts"];

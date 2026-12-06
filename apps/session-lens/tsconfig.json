@@ -11,11 +11,20 @@
       "@deepseek-ai/dsh-client-ui-primitives": [
         "./src/primitives.ts"
       ],
+      "@deepseek-ai/dsh-client-ui-primitives/client": [
+        "./src/primitives.ts"
+      ],
       "@deepseek-ai/dsh-util-values": [
         "./vendor/dsh/util-values/index.ts"
       ],
       "@deepseek-ai/dsh-llm/assistant-stream": [
         "./src/shims/assistant-stream.ts"
+      ],
+      "@deepseek-ai/dsh-llm/message": [
+        "./src/shims/llm-message.ts"
+      ],
+      "@deepseek-ai/dsh-util-code-language": [
+        "./vendor/dsh/util-code-language/index.ts"
       ]
     }
   }

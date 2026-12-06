@@ -22,6 +22,23 @@ const label = zh
 const REBUILD_MS = 400;
 const SESSION = { openState: "ready", loadingOlder: false, hasMore: false };
 const noImage = Object.assign(async () => "", { peek: () => undefined }) as any;
+const loadNoTrajectory = async () => false;
+const loadNoStats = async () => "exhausted" as const;
+const consumeNothing = () => false;
+const cancelNothing = () => {};
+const noProjection = () => undefined;
+
+const PREFERENCES_KEY = "session-lens.stats.preferences";
+const DEFAULT_PREFERENCES = { mode: "newest", showTotals: false, showEvents: false, showContextDelta: false, contextMode: "latest" };
+type Preferences = typeof DEFAULT_PREFERENCES;
+
+function readPreferences(): Preferences {
+  try {
+    return { ...DEFAULT_PREFERENCES, ...JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? "{}") };
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
 
 /** Holds the event log, rebuilds the model at most every REBUILD_MS. */
 class Store {
@@ -88,6 +105,15 @@ export function App() {
   const model = store.model;
   const [view, setView] = useState<View>(location.hash === "#stats" ? "stats" : "trajectory");
   const [actualDuration, setActualDuration] = useState(true);
+  const [preferences, setPreferenceState] = useState(readPreferences);
+  const usePreferences = useCallback((select: (value: Preferences) => any) => select(preferences), [preferences]);
+  const setPreferences = useCallback((patch: Partial<Preferences>) => {
+    setPreferenceState((previous) => {
+      const next = { ...previous, ...patch };
+      localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
   useEffect(() => {
     history.replaceState(null, "", view === "stats" ? "#stats" : location.pathname);
   }, [view]);
@@ -125,12 +151,13 @@ export function App() {
           : view === "trajectory"
             ? <Trajectory
                 useSession={useSession} useTrajectory={useTrajectory} useDuration={useDuration}
-                setActualDuration={setActualDuration} loadOlder={async () => false} loadImage={noImage}
+                setActualDuration={setActualDuration} loadOlder={loadNoTrajectory} loadImage={noImage}
                 viewRequest={undefined} completeViewRequest={() => {}} renderSlot={() => null} t={tTrajectory}
               />
             : <Stats
-                useStats={useStats} t={tStats} loadOlder={async () => "exhausted"} loadImage={noImage}
-                useProjection={() => undefined} cancel={() => {}}
+                useStats={useStats} usePreferences={usePreferences} setPreferences={setPreferences} t={tStats}
+                loadOlder={loadNoStats} consumeOlder={consumeNothing} loadImage={noImage}
+                useProjection={noProjection} cancel={cancelNothing}
               />}
       </main>
     </div>
