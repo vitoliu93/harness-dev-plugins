@@ -7,7 +7,8 @@
  *
  * Skips slash/shell passthrough, acks, prompts written by a dispatching agent
  * (task cards already carry goal, scope and done), and prompts that call
- * in-your-own-words (that skill restates and waits for go; this block says not to wait). Repeats until the transcript
+ * in-your-own-words, grill-me or spark-me (those skills talk with the user first;
+ * this block says not to wait). Repeats until the transcript
  * shows the lines (at most 3 times; once when no transcript_path, e.g. Codex). Zero model
  * calls. Every injection appends one line to ${OBS_DIR}/understand.jsonl.
  */
@@ -37,7 +38,7 @@ export const PROTOCOL =
 
 export function shouldFire(prompt: string): boolean {
   const p = prompt.trim();
-  return p.length >= MIN_CHARS && !/^[\/!]/.test(p) && !ACK.test(p) && !CARD.test(p) && !/\/(\S+:)?in-your-own-words\b/.test(p);
+  return p.length >= MIN_CHARS && !/^[\/!]/.test(p) && !ACK.test(p) && !CARD.test(p) && !/\/(\S+:)?(in-your-own-words|grill-me|spark-me)\b/.test(p);
 }
 
 function run(payload: Record<string, any>): string | null {
