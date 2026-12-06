@@ -17,7 +17,7 @@ test("fires on a vague user task, not on acks, slash commands or task cards", ()
   expect(shouldFire("修一下上传失败的问题")).toBe(true);
   for (const p of ["继续", "ok", "可以。", "/ship IKAB12", "!ls", "按 /tmp/x/card.md 执行，最后一行 DONE", "你是独立审核，只读不改"]) expect(shouldFire(p)).toBe(false);
   for (const p of ["把 docs/plan.md 里的 TODO 都标成 DONE", "看一下 /tmp/notes.md 里我记的想法，然后开始做"]) expect(shouldFire(p)).toBe(true);
-  for (const p of ["我需要你结构化地分析这个站点\n/dev-kit:in-your-own-words", "我想优化下 mod/fleet /in-your-own-words 请先复述"]) expect(shouldFire(p)).toBe(false);
+  for (const p of ["我需要你结构化地分析这个站点\n/dev-kit:in-your-own-words", "我想优化下 mod/fleet /in-your-own-words 请先复述", "重做登录流程 /dev-kit:grill-me", "/spark-me 给这个产品想几个增长点"]) expect(shouldFire(p)).toBe(false);
 });
 
 const fire = async (env: Record<string, string | undefined>, extra: Record<string, string> = {}) => {
