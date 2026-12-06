@@ -47,8 +47,8 @@ herdr agent send-keys <name> Enter
 binary itself; writing `-- cursor-agent --model x` makes the extra word the
 agent's first prompt and it answers that instead of your task.
 
-`agent prompt` types into the input box but does not submit; the `send-keys
-Enter` line is required. `agent start` may report a startup timeout while the
+Herdr 0.9.5 `agent prompt` submits by itself (tested on claude, codex, agy and pi).
+The extra `send-keys Enter` only guards older Herdr; an empty Enter is harmless. `agent start` may report a startup timeout while the
 process is already up: read the pane, and if the agent is there, send the
 prompt with `herdr pane send-text <pane-id> '<prompt>'` + `herdr pane send-keys
 <pane-id> Enter`.
@@ -56,8 +56,14 @@ prompt with `herdr pane send-text <pane-id> '<prompt>'` + `herdr pane send-keys
 Return `{agent_name, tab_id, pane_id, route_id}` to the caller.
 
 Launch is three steps; skip one and the agent is not launched. Do not retype them:
-`scripts/launch-agent.sh <name> <kind> <label> <prompt-file> [-- <native-args>]`
+`scripts/launch-agent.sh <name> <kind|@alias> <label> <prompt-file> [-- <native-args>]`
 next to this skill runs all three with the checks below and prints the JSON.
+Prefer `@alias` (`@opus`, `@sol`, `@hydrogen`, `@glm-flash`): `scripts/route.ts`
+picks the route from `agents.json` and `quota.json` and adds the model, effort,
+permission and route `args` flags for that CLI. Extra args after `--` come after
+them. `LAUNCH_AGENT_EFFORT=<level>` overrides the alias effort for one run. The
+JSON then also carries `route_id`. `bun scripts/route.ts @<alias>` prints the
+resolved route without launching.
 
 The steps it performs:
 
@@ -72,6 +78,9 @@ The steps it performs:
 
 Screen blockers seen repeatedly; clear them before prompting:
 
+- agy shows `Do you trust the contents of this project?` on its first run in a folder.
+  The launch exits 1 with `agent_blocked` and leaves the tab. Only for a folder the caller
+  authorized: `send-keys <name> Enter`, then `agent prompt` the same agent.
 - Claude shows `New MCP server found` at start → `send-keys Enter`, then send the prompt again.
 - A `Heads up` tip owns the input box → `send-keys <name> 0` first, or the prompt is swallowed.
 - A cursor/grok agent running one long foreground shell command (a serial render) does not
