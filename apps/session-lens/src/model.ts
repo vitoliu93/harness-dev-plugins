@@ -304,8 +304,6 @@ export function buildModel(events: readonly SeqEvent[]): Model {
       for (const child of call.children) walk(child, true);
     };
     for (const call of node.calls) walk(call, false);
-    const record: Record<string, StatsCall> = {};
-    const tally: Record<string, number> = {};
     let end = node.time;
     let open = 0;
     for (const { call, inner } of flat) {
@@ -314,7 +312,7 @@ export function buildModel(events: readonly SeqEvent[]): Model {
       const before = typeof args?.old_string === "string" ? args.old_string : null;
       const after = typeof args?.new_string === "string" ? args.new_string : typeof args?.content === "string" && call.name === "Write" ? args.content : null;
       const edited = before !== null || after !== null;
-      tally[call.name] = (tally[call.name] ?? 0) + 1;
+      state.tools.set(call.name, (state.tools.get(call.name) ?? 0) + 1);
       if (result === undefined) {
         if (!inner) open += 1;
       } else {
@@ -322,7 +320,7 @@ export function buildModel(events: readonly SeqEvent[]): Model {
         if (result.isError) state.toolErrors += 1;
         if (!inner) state.toolPairs += 1;
       }
-      record[call.callId] = {
+      state.calls.set(call.callId, {
         callId: call.callId, seq: result?.seq ?? node.seq, name: call.name, hint: hint(args, call.args),
         chars: result === undefined ? null : result.text.length, lines: result === undefined ? null : lineCount(result.text),
         error: result?.isError === true,
@@ -333,11 +331,7 @@ export function buildModel(events: readonly SeqEvent[]): Model {
         truncated: result !== undefined && result.text.length > BODY_LIMIT,
         ms: result === undefined || startOf(call) === null ? null : Math.max(0, result.time - startOf(call)!),
         startedAt: startOf(call), endedAt: startOf(call) === null ? null : result?.time ?? null,
-      };
-    }
-    if (flat.length > 0) {
-      state.calls = record;
-      state.tools = tally;
+      });
     }
     const done = closed(node.turn) || (next !== undefined && next.turn === node.turn);
     if (done) state.toolMissing = open;
