@@ -48,7 +48,7 @@ Restart the session. Skills load as `dev-kit:<skill>` (for example,
 | skill-forge | Create or improve skills, or check the whole fleet, through deterministic and semantic style (`style_review.ts`), budget, routing, and trigger gates. |
 | ceo-mode | Hold the CEO seat: keep the goal, hand work to agents, report the outcome. |
 | chief-of-staff | Supervise running coding agents, verify primary evidence, and clear external blockers (`/chief-of-staff`). |
-| in-your-own-words | Restate in your own words what the user's goals and problem are (`/in-your-own-words`). |
+| in-your-own-words | Research the request, restate it in your own words, and wait for the user's go before acting (`/in-your-own-words`). |
 | self-profile | Profile the user from their own session history as one chart-first HTML page. |
 | session-lens | Open a live local page that shows one session as a Trajectory ledger and a Statistics table. |
 | spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
