@@ -26,6 +26,7 @@ name=$1; file=$2; marker=$3; limit=${4:-3000}
 progress_file=${5:-}
 stall_limit=${6:-${WAIT_RESULT_STALL_LIMIT:-600}}
 interval=${WAIT_RESULT_INTERVAL:-40}
+min_gap=${WAIT_RESULT_MIN_GAP:-5}
 
 get_mtime() {
   stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || python3 -c 'import os,sys;print(int(os.path.getmtime(sys.argv[1])))' "$1" 2>/dev/null
@@ -44,9 +45,25 @@ agent_status() { herdr agent get "$name" 2>/dev/null | python3 -c 'import sys,js
 shell_idle_limit=${WAIT_RESULT_SHELL_IDLE:-600}
 judge_after=${WAIT_RESULT_JUDGE_AFTER:-90}; judge_every=${WAIT_RESULT_JUDGE_EVERY:-300}; judged_at=; judge_off=
 script_dir=$(cd "$(dirname "$0")" && pwd)
+
+# 每轮最多等 interval 秒，状态一变就提前醒：working 等它停，停着等它再动。
+# herdr agent wait 在已处于目标状态时立刻返回，所以只等「另一种」状态，并保留 min_gap 防空转。
+tick() {
+  local t0=$SECONDS until=()
+  case "$(agent_status)" in
+    working) until=(--until idle --until done --until blocked) ;;
+    idle|done|blocked) until=(--until working) ;;
+  esac
+  if [ ${#until[@]} -gt 0 ] && [[ "$interval" =~ ^[0-9]+$ ]] && [ "$interval" -gt "$min_gap" ]; then
+    herdr agent wait "$name" "${until[@]}" --timeout $((interval*1000)) >/dev/null 2>&1
+    [ $((SECONDS-t0)) -lt "$min_gap" ] && sleep $((min_gap-(SECONDS-t0)))
+  else
+    sleep "$interval"
+  fi
+}
 end=$((SECONDS+limit)); quiet=0; shell_quiet_since=; mtime_warned=0; stale_warned=0
 while [ $SECONDS -lt $end ]; do
-  sleep "$interval"
+  tick
   if [ -f "$file" ]; then
     last_line=$(grep -v '^[[:space:]]*$' "$file" 2>/dev/null | tail -n 1 | tr -d '\r')
     trimmed_line=$(echo "$last_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')

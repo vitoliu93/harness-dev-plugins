@@ -29,6 +29,9 @@ case "${1:-}" in
       read)
         echo "$pt"
         ;;
+      wait)
+        echo "${*:3}" >> "$HERDR_STUB_DIR/wait_args"
+        ;;
       *)
         exit 0
         ;;
@@ -232,5 +235,16 @@ WAIT_RESULT_SETTLE=30 run_wait agent-12b "$TMP_DIR/res12.md" DONE 5
 wait "$flip_pid" 2>/dev/null || true
 assert_rc 0 "12b. Marker + agent stops later -> 0"
 echo "$WAIT_OUT" | grep -q "WARN" && { echo "FAIL: 12b should not warn, got: $WAIT_OUT" >&2; exit 1; }
+
+# --- 13. Whole-second interval waits on the other state instead of sleeping ---
+reset_stub; echo "working" > "$TMP_DIR/agent_status"; rm -f "$TMP_DIR/wait_args"
+WAIT_RESULT_INTERVAL=2 WAIT_RESULT_MIN_GAP=0 run_wait agent-13a "$TMP_DIR/res13a.md" DONE 1
+assert_rc 4 "13a. Working agent with whole-second interval -> timeout 4"
+[ "$(head -1 "$TMP_DIR/wait_args")" = "agent-13a --until idle --until done --until blocked --timeout 2000" ] || { echo "FAIL: 13a wait args: $(head -1 "$TMP_DIR/wait_args")" >&2; exit 1; }
+ready_stub; rm -f "$TMP_DIR/wait_args"
+printf "report\nDONE\n" > "$TMP_DIR/res13b.md"
+WAIT_RESULT_INTERVAL=2 WAIT_RESULT_MIN_GAP=0 run_wait agent-13b "$TMP_DIR/res13b.md" DONE 5
+assert_rc 0 "13b. Stopped agent with whole-second interval -> 0"
+[ "$(head -1 "$TMP_DIR/wait_args")" = "agent-13b --until working --timeout 2000" ] || { echo "FAIL: 13b wait args: $(head -1 "$TMP_DIR/wait_args")" >&2; exit 1; }
 
 echo "ALL $passed_count TESTS PASSED"
