@@ -95,7 +95,8 @@ Claude kind: start with `--permission-mode auto` so it never stops at a
 Sentinel: use
 `scripts/wait-result.sh <agent> <result-file> <marker> [timeout] [progress-file] [stall-seconds]`
 next to this skill (exit 0 ready · 2 stuck · 3 idle · 4 timeout · 5 stalled)
-instead of rewriting the loop. The run completes (exit 0) only when the result
+instead of rewriting the loop. Each round waits up to 40s through
+`herdr agent wait` and wakes as soon as the agent changes state. The run completes (exit 0) only when the result
 file's last non-empty line equals `<marker>` alone, ignoring leading or trailing
 whitespace and CRLF. When given a progress file, the sentinel waits for the
 stall-seconds startup grace period (default 600s) before checking; it exits 5 if
@@ -124,7 +125,10 @@ herdr agent focus <name>
 ```
 
 Waiting on a result, never trust `agent_status` alone: an interrupted agent still
-reports done/idle. A sentinel must also run `herdr agent read <name> --lines 5` and
+reports done/idle. Herdr preview builds read OSC 7501, so Claude Code reports its
+own status, but Herdr still shows a finished turn and an interrupted turn both as
+`done`, drops the blocked `kind` and `msg`, and shows `done` while a monitor or
+background shell runs. A sentinel must also run `herdr agent read <name> --lines 5` and
 check the screen tail for both `Interrupted · What should Claude do instead?` and a
 bare `❯` prompt, then re-prompt the agent.
 
