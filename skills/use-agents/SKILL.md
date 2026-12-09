@@ -52,9 +52,9 @@ file in a temp dir and replies with the path only. Read the file, not the screen
 (a full-screen agent's alternate screen never shows the whole answer).
 
 Herdr has no push notification. `notification` is a local popup; `integration`
-is the agent reporting to Herdr. To be woken up, run your own background watch
-over the result file, the status, and a timeout floor - and make it actually
-wake the main task.
+is the agent reporting to Herdr. To be woken up, run `scripts/wait-result.sh
+<agent-name> <result-file> <done-marker> [timeout-sec]` in the background, not
+a hand-written loop: it watches the result file, the status, and a timeout.
 
 ## Boundary
 
