@@ -114,7 +114,10 @@ function run(): void {
   const blocks: string[] = [];
   for (const g of goals) {
     // Python slices by code points, not UTF-16 units
-    const body = [...sectionsOf(readFileSync(g, "utf-8"))].slice(0, MAX_CHARS).join("");
+    const all = [...sectionsOf(readFileSync(g, "utf-8"))];
+    const body = all.length > MAX_CHARS
+      ? all.slice(0, MAX_CHARS).join("") + `\n（已截断：只显示前 ${MAX_CHARS} 字，其余读 ${g}）`
+      : all.join("");
     if (!body) continue;
     const parent = path.posix.dirname(g);
     const proto = path.posix.join(parent, "prototype.html");
