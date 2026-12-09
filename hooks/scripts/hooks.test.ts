@@ -104,6 +104,10 @@ test("plan-anchor", async () => {
     expect(await run("plan-anchor.ts", { source: "compact", cwd: d, transcript_path: tp })).toBe(""); // no mention → silent
     writeFileSync(tp, JSON.stringify({ type: "user", message: { content: "worktrees/advanced-plan-2026-07-25-demo abc123 [advanced-plan-2026-07-25-demo]" } }) + "\n");
     expect(await run("plan-anchor.ts", { source: "compact", cwd: d, transcript_path: tp })).toBe(""); // a branch name that contains the slug is not a mention
+    writeFileSync(join(plan, "goal.md"), "## Done means\n" + "x".repeat(2000) + "\n");
+    const cut = await run("plan-anchor.ts", { source: "compact", cwd: d });
+    expect(cut).toContain("已截断"); // a cut body must say so and name the file
+    expect(cut).toContain(join(plan, "goal.md"));
     writeFileSync(join(plan, "goal.md"), "# Goal\n\n## Intent\nno anchor sections here\n");
     writeFileSync(join(other, "goal.md"), "# Goal\n");
     expect(await run("plan-anchor.ts", { source: "compact", cwd: d })).toBe(""); // an empty wrapper is noise

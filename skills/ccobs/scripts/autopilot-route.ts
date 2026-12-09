@@ -69,11 +69,13 @@ export async function runAgent(o: RunOpts): Promise<RunOutcome> {
 
     if (r.kind === "claude") {
       // Headless: every worktree is a new folder, and an interactive claude stops at its trust dialog.
+      const t0 = Date.now();
       const p = Bun.spawn(["claude", "-p", "--model", r.model, "--permission-mode", "auto", "--add-dir", dirname(o.resultFile), ...(r.effort ? ["--effort", r.effort] : []), readFileSync(o.promptFile, "utf8")], { cwd: o.cwd, env: { ...process.env, ...NO_PUSH_ENV }, stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: o.timeoutMin * 60_000, killSignal: "SIGKILL" });
       const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
       const code = await p.exited;
       const last = existsSync(o.resultFile) ? readFileSync(o.resultFile, "utf8").trim().split("\n").pop()?.trim() : "";
       if (code === 0 && last === o.marker) return { ok: true, route: r.id, alias: r.alias, switched };
+      if (Date.now() - t0 >= o.timeoutMin * 60_000) return { ok: false, route: r.id, alias: r.alias, why: `timed out after ${o.timeoutMin} min`, switched };
       const tail = (err + out).slice(-300);
       if (isAccessError(tail)) { down(r, tail); o.beforeRetry?.(); continue; }
       return { ok: false, route: r.id, alias: r.alias, why: `claude exit ${code}: ${tail}`, switched };
@@ -91,6 +93,7 @@ export async function runAgent(o: RunOpts): Promise<RunOutcome> {
     const pane = herdr("agent", "read", o.name, "--lines", "25").stdout.toString();
     herdr("tab", "close", tab);
     if (code === 0) return { ok: true, route: r.id, alias: r.alias, switched };
+    if (code === 4) return { ok: false, route: r.id, alias: r.alias, why: `timed out after ${o.timeoutMin} min`, switched };
     if (isAccessError(pane)) { down(r, pane.slice(-300)); o.beforeRetry?.(); continue; }
     return { ok: false, route: r.id, alias: r.alias, why: `wait-result exit ${code}: ${pane.slice(-200)}`, switched };
   }
