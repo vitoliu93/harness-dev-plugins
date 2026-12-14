@@ -55,8 +55,8 @@ function writeAtlas(styleCount: number, fresh = true): void {
   utimesSync(report, stamp, stamp);
 }
 
-async function runGuard(): Promise<string> {
-  const payload = JSON.stringify({ cwd: root, tool_input: { command: "git commit -m test" } });
+async function runGuard(command = "git commit -m test", cwd = root): Promise<string> {
+  const payload = JSON.stringify({ cwd, tool_input: { command } });
   const proc = Bun.spawn(["bash", HOOK], {
     stdin: new Blob([payload]),
     stdout: "pipe",
@@ -103,6 +103,20 @@ test("denies stale atlas", async () => {
   writeAtlas(0, false);
   const output = await runGuard();
   expect(JSON.parse(output).hookSpecificOutput.permissionDecision).toBe("deny");
+}, TIMEOUT);
+
+test("follows cd and git -C to another repo", async () => {
+  writeAtlas(2);
+  const other = mkdtempSync(join(tmpdir(), "atlas-guard-other-"));
+  Bun.spawnSync(["git", "init", "-q", other]);
+  try {
+    expect(await runGuard(`cd '${other}' && git commit -m x`)).toBe("");
+    expect(await runGuard(`git -C "${other}" commit -m x`)).toBe("");
+    const back = await runGuard(`cd ${root} && git commit -m x`, other);
+    expect(JSON.parse(back).hookSpecificOutput.permissionDecision).toBe("deny");
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+  }
 }, TIMEOUT);
 
 test("ignores non-runtime changes", async () => {

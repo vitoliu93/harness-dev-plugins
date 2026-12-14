@@ -27,6 +27,20 @@ command=$(jq -r '.tool_input.command // empty' <<<"$input") || exit 0
 cwd=$(jq -r '.cwd // empty' <<<"$input")
 [ -n "$cwd" ] || exit 0
 
+# The commit runs where the command points, not always in the session cwd:
+# `git -C <dir> commit` or a leading `cd <dir> &&`.
+target=""
+if [[ "$command" =~ git[[:space:]]+-C[[:space:]]+(\"[^\"]+\"|\'[^\']+\'|[^[:space:]]+)[[:space:]]+commit ]]; then
+  target="${BASH_REMATCH[1]}"
+elif [[ "$command" =~ ^[[:space:]]*cd[[:space:]]+(\"[^\"]+\"|\'[^\']+\'|[^[:space:];&|]+)[[:space:]]*(\&\&|;) ]]; then
+  target="${BASH_REMATCH[1]}"
+fi
+if [ -n "$target" ]; then
+  target="${target#[\"\']}"; target="${target%[\"\']}"
+  case "$target" in "~"*) target="$HOME${target#\~}" ;; /*) ;; *) target="$cwd/$target" ;; esac
+  cwd="$target"
+fi
+
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
 # Scope to the dev-kit plugin repo ONLY — skill-atlas audits THIS fleet and the
 # atlas freshness marker is dev-kit's. Other plugin repos (e.g. team) have

@@ -775,8 +775,15 @@ function ingestCursorIde(stmts: Stmts): number {
   const statePath = `${CURSOR_IDE_DB}#${CURSOR_CONTENT_STATE_VERSION}`
   const row = stmts.getState.get(statePath) as { offset: number } | null
   const watermark = row?.offset ?? 0 // epoch-ms watermark over composerData.lastUpdatedAt
-  let ide: Database
-  try { ide = new Database(CURSOR_IDE_DB, { readonly: true }) } catch { return 0 }
+  // Same fallback as cursor-agent: a WAL db without -shm needs immutable=1.
+  let ide: Database | null = null
+  for (const make of [
+    () => new Database(CURSOR_IDE_DB, { readonly: true }),
+    () => new Database(`file:${CURSOR_IDE_DB}?immutable=1`, { readonly: true }),
+  ]) {
+    try { const d = make(); d.prepare("SELECT 1 FROM cursorDiskKV LIMIT 1").get(); ide = d; break } catch {}
+  }
+  if (!ide) return 0
 
   try {
     let total = 0

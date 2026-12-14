@@ -25,6 +25,11 @@ watch or steer. If the work needs more agents and you launch them, load
   processes, live tables/APIs, and files the agent wrote, not its screen.
 - After a stakeholder edits a schema, permission, or rule, read back exact
   names, types, and writeability before updating the agent.
+- A label of "not verified" is not verification. Before you pass on a cause an
+  agent gave, read the run record it came from.
+- To find a missing build input (key, package, build host), first read who
+  last produced it (`git log` on the build counter or signing config), then
+  ask that person; scan machines last.
 
 ## Watch and steer
 
@@ -41,6 +46,12 @@ watch or steer. If the work needs more agents and you launch them, load
 - On spin/re-review loops, idle waits on a user step when other work can run,
   or stalls past budget (default 1h): interrupt, trim or reorder, and confirm
   the steer took effect.
+- A worker the user interrupted stays yours to track: after 30 minutes idle
+  with the goal still open, ask the user once whether to resume.
+- In an end-to-end run, read the liveness of every device or service the last
+  step needs at each check, not only when that step fails.
+- While a worker waits on a long step, it files side findings as issues and
+  does not fix them; say so in the brief.
 
 ## Brief the agent, do not relay
 
