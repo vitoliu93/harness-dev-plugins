@@ -31,7 +31,8 @@ launch until outputs, writes, dependencies, and checks are clear.
 ## Launch through use-agents
 
 Load `use-agents` for local routes and carrier commands. In Herdr, create one
-tab per role instance and keep `{role, agent_name, tab_id, route_id}`.
+tab per role instance and keep `{role, agent_name, tab_id, route_id}`. Headless:
+keep `run_dir` for `tab_id`.
 
 Launch each role on the team's default agents in the listed order, not on a
 subagent you pick yourself: each listed agent already has its tools and MCP.

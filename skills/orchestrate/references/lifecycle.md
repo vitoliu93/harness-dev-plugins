@@ -12,7 +12,8 @@
 
 ## 2. Start
 
-- Create one Herdr tab per role instance.
+- Create one Herdr tab per role instance. Without Herdr, each role runs
+  headless (use-agents `headless.md`) and has a run directory, not a tab.
 - Use `--no-focus` so the user's tab stays in place.
 - Name agents `<run>-<role>` with a short unique run prefix.
 - Record the returned agent name, tab ID, pane ID, and route ID.

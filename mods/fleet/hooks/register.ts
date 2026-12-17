@@ -285,16 +285,19 @@ async function onTool($: any, mem: Mem, e: any, done: boolean) {
 // A launch with no enrolment leaves an agent nobody hears from: the supervisor's own launch enrols it here.
 async function adopt($: any, mem: Mem, command: string, r: any): Promise<string | null> {
   if (!r || r.deny || r.isError || /(^|[;&|(\n]\s*)fleet\s+add\s/.test(command)) return null
-  const names = core.launched(command, String(r.text ?? r.result?.stdout ?? ''))
+  const out = String(r.text ?? r.result?.stdout ?? '')
+  const names = core.launched(command, out)
   if (!names) return null
+  const headless = core.headlessNote(core.headlessLaunched(out))
+  if (!names.length && headless) return headless
   const m = await enter($, mem)
-  if (!m || m.role !== 'sup' || !names.length) return core.launchNote(names, m, null)
+  if (!m || m.role !== 'sup' || !names.length) return [core.launchNote(names, m, null), headless].filter(Boolean).join('\n') || null
   let add: { code: number | null; out: string }
   try {
     const p = await $.process.run(['/usr/bin/env', 'FLEET_SELF=' + mem.sid, 'FLEET_DIR=' + mem.dir, 'bun', $.plugin.root + '/scripts/fleet.ts', 'add', m.run, ...names], { timeoutMs: 40000 })
     add = { code: p.exitCode, out: String(p.stdout ?? '') + String(p.stderr ?? '') }
   } catch (err) { add = { code: null, out: String(err) } }
-  return core.launchNote(names, m, add)
+  return [core.launchNote(names, m, add), headless].filter(Boolean).join('\n') || null
 }
 
 export const register: Register = (on) => {

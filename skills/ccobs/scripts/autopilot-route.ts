@@ -80,7 +80,7 @@ export async function runAgent(o: RunOpts): Promise<RunOutcome> {
       if (isAccessError(tail)) { down(r, tail); o.beforeRetry?.(); continue; }
       return { ok: false, route: r.id, alias: r.alias, why: `claude exit ${code}: ${tail}`, switched };
     }
-    const launched = Bun.spawnSync(["bash", join(SCRIPTS, "launch-agent.sh"), o.name, r.kind, o.label, o.promptFile, "--", ...nativeArgs(r)], { cwd: o.cwd, env: { ...process.env, LAUNCH_AGENT_ENV: Object.entries(NO_PUSH_ENV).map(([k, v]) => `${k}=${v}`).join("\n") }, stdout: "pipe", stderr: "pipe" });
+    const launched = Bun.spawnSync(["bash", join(SCRIPTS, "launch-agent.sh"), o.name, r.kind, o.label, o.promptFile, "--", ...nativeArgs(r)], { cwd: o.cwd, env: { ...process.env, LAUNCH_AGENT_TRANSPORT: "herdr", LAUNCH_AGENT_ENV: Object.entries(NO_PUSH_ENV).map(([k, v]) => `${k}=${v}`).join("\n") }, stdout: "pipe", stderr: "pipe" });
     if (launched.exitCode !== 0) {
       const err = launched.stderr.toString();
       const orphan = err.match(/tab (\S+) and agent/)?.[1];

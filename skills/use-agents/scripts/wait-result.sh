@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Wait for an agent's result file. Run with run_in_background.
 # usage: wait-result.sh <agent-name> <result-file> <done-marker> [timeout-sec] [progress-file] [stall-seconds]
-# exit 0 ready (marker written and agent stopped) · 2 stuck · 3 idle · 4 timeout · 5 stalled
+# Herdr agents and headless agents (launch-agent.sh run dir) both work.
+# exit 0 ready (marker written and agent stopped) · 2 stuck · 3 idle, or headless run exited without the marker · 4 timeout · 5 stalled
 set -u
 SECONDS=0
 
@@ -40,7 +41,22 @@ base_mtime=0
 fresh_window=${WAIT_RESULT_FRESH_WINDOW:-180}
 
 settle=${WAIT_RESULT_SETTLE:-600}; marker_seen=
-agent_status() { herdr agent get "$name" 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"]["agent"]["agent_status"])' 2>/dev/null; }
+# A headless launch (launch-agent.sh without Herdr) leaves a run dir: status comes from its process, the screen from its log.
+# An agent Herdr knows is a Herdr agent, even with an old run dir of the same name.
+run_dir="${USE_AGENTS_RUN_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/use-agents}"; run_dir="${run_dir%/}/$name"
+headless=; [ -f "$run_dir/pid" ] && ! herdr agent get "$name" >/dev/null 2>&1 && headless=1
+agent_status() {
+  if [ -n "$headless" ]; then
+    # A reused pid is not this run: the waiter's command line names the run dir.
+    if [ -f "$run_dir/exit" ] || ! ps -ww -o command= -p "$(cat "$run_dir/pid")" 2>/dev/null | grep -qF -- "$run_dir"; then echo done; else echo working; fi
+    return
+  fi
+  herdr agent get "$name" 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"]["agent"]["agent_status"])' 2>/dev/null
+}
+read_tail() {
+  if [ -n "$headless" ]; then tail -n "$1" "$run_dir/err.log" "$run_dir/out.jsonl" 2>/dev/null | cut -c1-400; return; fi
+  herdr agent read "$name" --lines "$1" 2>/dev/null
+}
 
 shell_idle_limit=${WAIT_RESULT_SHELL_IDLE:-600}
 judge_after=${WAIT_RESULT_JUDGE_AFTER:-90}; judge_every=${WAIT_RESULT_JUDGE_EVERY:-300}; judged_at=; judge_off=
@@ -50,6 +66,12 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 # herdr agent wait 在已处于目标状态时立刻返回，所以只等「另一种」状态，并保留 min_gap 防空转。
 tick() {
   local t0=$SECONDS until=()
+  if [ -n "$headless" ]; then
+    if [[ "$interval" =~ ^[0-9]+$ ]] && [ "$interval" -gt 1 ]; then
+      while [ $((SECONDS-t0)) -lt "$interval" ] && [ "$(agent_status)" = working ]; do sleep 1; done
+    else sleep "$interval"; fi
+    return
+  fi
   case "$(agent_status)" in
     working) until=(--until idle --until done --until blocked) ;;
     idle|done|blocked) until=(--until working) ;;
@@ -80,8 +102,8 @@ while [ $SECONDS -lt $end ]; do
       if [ "$cur_mtime" -gt "$base_mtime" ] || [ "$age" -le "$fresh_window" ]; then
         # 标记写完不等于 agent 停手：它常在写完报告后还在改代码或问 advisor，此时冻结基线会对不上。
         # 等它 idle/done（且没有后台 shell）再退；拿不到状态（herdr 不可用）就直接退；最多再等 settle 秒。
-        st=$(agent_status); pane=$(herdr agent read "$name" --lines 6 2>/dev/null)
-        if [ -z "$st" ] || { { [ "$st" = "idle" ] || [ "$st" = "done" ]; } && ! echo "$pane" | grep -qE '[0-9]+ shells?( still running)?'; }; then
+        st=$(agent_status); pane=$(read_tail 6)
+        if [ -z "$st" ] || { [ -n "$headless" ] && [ "$st" = done ]; } || { { [ "$st" = "idle" ] || [ "$st" = "done" ]; } && ! echo "$pane" | grep -qE '[0-9]+ shells?( still running)?'; }; then
           echo "RESULT: $file has $marker"
           exit 0
         fi
@@ -117,8 +139,17 @@ while [ $SECONDS -lt $end ]; do
       mtime_warned=1
     fi
   fi
-  tail=$(herdr agent read "$name" --lines 6 2>/dev/null)
+  tail=$(read_tail 6)
   st=$(agent_status)
+  if [ -n "$headless" ]; then
+    if [ "$st" = done ]; then
+      # The marker may have landed between the file check and the status check: look once more.
+      [ -z "${final_look:-}" ] && { final_look=1; continue; }
+      echo "EXITED without result (exit code $(cat "$run_dir/exit" 2>/dev/null || echo 'none: killed'); log in $run_dir)"
+      read_tail 20; exit 3
+    fi
+    continue
+  fi
   echo "$tail" | grep -qE "Interrupted|Do you want to proceed|\(y/n\)|API Error: Connection lost" && { echo "STUCK: prompt/permission box/connection lost"; echo "$tail"; exit 2; }
   [ "$st" = "blocked" ] && { echo "STUCK: blocked"; echo "$tail"; exit 2; }
   # idle with a background shell still running may be working (work pushed into the shell),
@@ -136,13 +167,13 @@ while [ $SECONDS -lt $end ]; do
         case "$verdict" in
           *'"verdict":"waiting_on_itself"'*) : ;;
           *'"verdict":"finished"'*|*'"verdict":"waiting_on_person"'*)
-            echo "IDLE without result (judge: $verdict)"; herdr agent read "$name" --lines 20 2>/dev/null; exit 3 ;;
+            echo "IDLE without result (judge: $verdict)"; read_tail 20; exit 3 ;;
           *) echo "JEV off: ${verdict:-no output}; falling back to the ${shell_idle_limit}s cap" >&2; judge_off=1 ;;
         esac
       fi
       if [ "$judge_off" = 1 ] && [ $((SECONDS-shell_quiet_since)) -ge "$shell_idle_limit" ]; then
         echo "IDLE without result (background shell still running for ${shell_idle_limit}s; read the session to decide)"
-        herdr agent read "$name" --lines 20 2>/dev/null; exit 3
+        read_tail 20; exit 3
       fi
     else quiet=$((quiet+1)); shell_quiet_since=; fi
   else quiet=0; shell_quiet_since=; judged_at=; fi
@@ -150,7 +181,7 @@ while [ $SECONDS -lt $end ]; do
     echo "IDLE without result"
     # 最常见的原因是写错了路径（多套一层目录之类）：在附近找同名文件给个提示。
     find "$(dirname "$file")" -maxdepth 3 -name "$(basename "$file")" -newermt "@$base_mtime" 2>/dev/null | grep -vxF "$file" | sed 's/^/HINT: same-name file at /'
-    herdr agent read "$name" --lines 20 2>/dev/null; exit 3
+    read_tail 20; exit 3
   fi
 done
 echo TIMEOUT; exit 4

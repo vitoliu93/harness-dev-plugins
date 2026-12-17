@@ -70,6 +70,13 @@ export function launched(command: string, output: string): string[] | null {
   if (!LAUNCH.test(command)) return null
   return [...new Set([...output.matchAll(/\{"agent_name":"([a-z][a-z0-9_-]{0,31})","tab_id"/g)].map(m => m[1]!))]
 }
+// Agents the script started headless (no Herdr): they are not Claude Code sessions with this Mod, so they cannot join a run.
+export function headlessLaunched(output: string): string[] {
+  return [...new Set([...output.matchAll(/\{"agent_name":"([a-z][a-z0-9_-]{0,31})","transport":"headless"/g)].map(m => m[1]!))]
+}
+export function headlessNote(names: string[]): string | null {
+  return names.length ? 'fleet：' + names.join('、') + ' 以无界面模式启动（没走 Herdr），不能加入 run，结束时不会叫醒你。对它挂 wait-result.sh。' : null
+}
 export function launchNote(names: string[], m: Member | null, add: { code: number | null; out: string } | null): string | null {
   const who = names.join('、')
   if (!m) return names.length ? 'fleet：' + who + ' 没有加入任何 run，它结束时不会通知你。用 fleet open <run> --workers ' + names.join(',') + ' 开一个 run，或者对它挂 wait-result.sh。' : null

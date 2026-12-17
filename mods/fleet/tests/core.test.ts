@@ -46,6 +46,12 @@ describe('launch detection', () => {
     expect(core.launched('rg -n agent_name skills/use-agents/scripts/launch-agent.sh', line('a'))).toBe(null)
     expect(core.launched('bun test tests/launch-agent.test.ts', line('a'))).toBe(null)
     expect(core.launched('echo launch-agent.sh done', line('a'))).toBe(null)
+    const hl = '{"agent_name":"dev","transport":"headless","pid":42,"run_dir":"/tmp/use-agents/dev","agent_status":"working"}'
+    expect(core.launched('bash x/launch-agent.sh dev claude dev p.md', hl)).toEqual([])
+    expect(core.headlessLaunched(hl)).toEqual(['dev'])
+    expect(core.headlessLaunched(line('a'))).toEqual([])
+    expect(core.headlessNote(['dev'])).toContain('wait-result.sh')
+    expect(core.headlessNote([])).toBe(null)
   })
   test('one note for each outcome', () => {
     const sup: core.Member = { run: 'r', role: 'sup', name: 'supervisor', nonce: 'n' }

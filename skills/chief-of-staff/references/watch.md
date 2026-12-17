@@ -54,6 +54,13 @@ bash "$USE_AGENTS_SKILL_DIR/scripts/wait-result.sh" <agent> "${CCOBS_DIR:-$HOME/
 - Channel read: only messages after the ledger's last-read id, and skip your
   own sender id.
 
+## Headless agent
+
+An agent that `launch-agent.sh` started without Herdr has no tab. Read its
+progress from `out.jsonl` in its run directory, and watch it with the same
+sentinel. It cannot take a steer while it runs: stop it and resume it with the
+new instruction ([headless.md](../../use-agents/references/headless.md)).
+
 ## Steer
 
 1. Read the session file (see above) to find out what the agent is doing and

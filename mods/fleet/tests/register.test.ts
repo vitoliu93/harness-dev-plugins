@@ -182,6 +182,21 @@ describe('a launch', () => {
     expect(adds(w)).toEqual([])
     expect([a.context, b.context, c.context]).toEqual([undefined, undefined, undefined])
   })
+  test('a headless launch is not enrolled and the supervisor is told to use the sentinel', async ($, on) => {
+    const w = world(on)
+    await start($); member(w, SID, 'sup', 'supervisor'); runFile(w)
+    await w.clock.advance(15_000)
+    const hl = '{"agent_name":"dev-tk2","transport":"headless","pid":42,"run_dir":"/tmp/u/dev-tk2","agent_status":"working"}'
+    w.out.toolText = hl
+    const a: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(adds(w)).toEqual([])
+    expect(a.context.join('')).toContain('dev-tk2 以无界面模式启动')
+    w.out.toolText = line + '\n' + hl; w.out.probe = 'dev-tk1         worker  joined'
+    const b: any = await $.tool.call({ tool: 'Bash', command: dev })
+    expect(adds(w)[0].argv.slice(-3)).toEqual(['add', 'r', 'dev-tk1'])
+    expect(b.context.join('')).toContain('dev-tk1 已加入 run r')
+    expect(b.context.join('')).toContain('dev-tk2 以无界面模式启动')
+  })
   test('outside a run, and from a worker, the launch gets a warning and no enrolment', async ($, on) => {
     const w = world(on, WID)
     await start($)

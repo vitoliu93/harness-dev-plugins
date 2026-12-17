@@ -10,8 +10,9 @@ herdr status server | grep '^status: running$' >/dev/null || {
 ```
 
 `HERDR_ENV=1` means the caller is already inside Herdr; it is not required.
-Outside Herdr, connect to the running local Herdr. Stop with the command error
-when Herdr is missing or unreachable; do not switch transports.
+Outside Herdr, connect to the running local Herdr. When Herdr is installed but
+unreachable, stop with the command error; do not switch transports. Only a
+machine without `herdr` on PATH uses [headless.md](headless.md).
 The `herdr` skill's "Requires HERDR_ENV=1, stop outside Herdr" gate is for a
 caller controlling its own pane, not for launching agents; this file wins here.
 Run the preflight before every launch: Herdr down at the start of a task does

@@ -24,6 +24,7 @@ case "${1:-}" in
   agent)
     case "${2:-}" in
       get)
+        grep -qxF -- "${3:-}" "$HERDR_STUB_DIR/unknown" 2>/dev/null && exit 1
         echo "{\"result\":{\"agent\":{\"agent_status\":\"$st\"}}}"
         ;;
       read)
@@ -45,6 +46,7 @@ EOF
 chmod +x "$TMP_DIR/bin/herdr"
 export PATH="$TMP_DIR/bin:$PATH"
 export WAIT_RESULT_INTERVAL=0.05
+export USE_AGENTS_RUN_DIR="$TMP_DIR/runs"
 
 # Ready cases need a stopped agent: wait-result only exits 0 once the agent is idle/done.
 ready_stub() { echo "done" > "$TMP_DIR/agent_status"; echo "finished" > "$TMP_DIR/pane_text"; }
@@ -246,5 +248,65 @@ printf "report\nDONE\n" > "$TMP_DIR/res13b.md"
 WAIT_RESULT_INTERVAL=2 WAIT_RESULT_MIN_GAP=0 run_wait agent-13b "$TMP_DIR/res13b.md" DONE 5
 assert_rc 0 "13b. Stopped agent with whole-second interval -> 0"
 [ "$(head -1 "$TMP_DIR/wait_args")" = "agent-13b --until working --timeout 2000" ] || { echo "FAIL: 13b wait args: $(head -1 "$TMP_DIR/wait_args")" >&2; exit 1; }
+
+# --- 14. Headless agents (launch-agent.sh run dir): status from the process, not Herdr ---
+# The herdr stub says "running" for names it knows; headless names are listed as unknown to it.
+# A stand-in waiter: its command line names the run dir, as the real one does (`; :` keeps bash from exec-ing sleep).
+headless_run() { local d="$USE_AGENTS_RUN_DIR/$1"; rm -rf "$d"; mkdir -p "$d"; echo "log line" > "$d/out.jsonl"; : > "$d/err.log"; echo "$1" >> "$TMP_DIR/unknown"; echo "$d"; }
+waiter() { bash -c 'sleep 30; :' "$1" & echo $! > "$1/pid"; }
+reset_stub
+d=$(headless_run agent-14a); waiter "$d"; wpid=$(cat "$d/pid")
+printf "report\nDONE\n" > "$TMP_DIR/res14a.md"
+( sleep 1; kill "$wpid"; echo 0 > "$d/exit" ) &
+t0=$SECONDS
+WAIT_RESULT_SETTLE=30 run_wait agent-14a "$TMP_DIR/res14a.md" DONE 10
+assert_rc 0 "14a. Headless: marker written, waits for the process to end -> 0"
+echo "$WAIT_OUT" | grep -q "WAIT: DONE present but agent is working" || { echo "FAIL: 14a should wait for the running process, got: $WAIT_OUT" >&2; exit 1; }
+echo "$WAIT_OUT" | grep -q "WARN" && { echo "FAIL: 14a should not warn, got: $WAIT_OUT" >&2; exit 1; }
+
+d=$(headless_run agent-14b); waiter "$d"; kill "$(cat "$d/pid")"; echo 1 > "$d/exit"
+run_wait agent-14b "$TMP_DIR/no-res14b.md" DONE 10
+assert_rc 3 "14b. Headless: process exited without the marker -> 3 at once"
+echo "$WAIT_OUT" | grep -q "EXITED without result (exit code 1" || { echo "FAIL: 14b should say EXITED with code 1, got: $WAIT_OUT" >&2; exit 1; }
+
+d=$(headless_run agent-14c); waiter "$d"; wpid=$(cat "$d/pid")
+run_wait agent-14c "$TMP_DIR/no-res14c.md" DONE 1
+kill "$wpid" 2>/dev/null || true
+assert_rc 4 "14c. Headless: process still running at the limit -> timeout 4"
+
+d=$(headless_run agent-14d); waiter "$d"; wpid=$(cat "$d/pid")
+( sleep 1.2; kill "$wpid" ) &
+t0=$SECONDS
+WAIT_RESULT_INTERVAL=20 run_wait agent-14d "$TMP_DIR/no-res14d.md" DONE 60
+assert_rc 3 "14d. Headless: killed process with whole-second interval wakes early -> 3"
+[ $((SECONDS-t0)) -lt 10 ] || { echo "FAIL: 14d took $((SECONDS-t0))s, should wake within seconds" >&2; exit 1; }
+echo "$WAIT_OUT" | grep -q "none: killed" || { echo "FAIL: 14d should report a killed process, got: $WAIT_OUT" >&2; exit 1; }
+
+# 14e: a pid reused by another process is not this run.
+d=$(headless_run agent-14e); sleep 30 & echo $! > "$d/pid"; other=$!
+run_wait agent-14e "$TMP_DIR/no-res14e.md" DONE 10
+kill "$other" 2>/dev/null || true
+assert_rc 3 "14e. Headless: pid now runs another program -> treated as ended, 3"
+
+# 14g: a finished run with "2 shells" in its log is not held for the settle time.
+d=$(headless_run agent-14g); echo 999999 > "$d/pid"; echo 0 > "$d/exit"; echo '{"text":"2 shells still running"}' > "$d/out.jsonl"
+printf "report\nDONE\n" > "$TMP_DIR/res14g.md"
+t0=$SECONDS
+WAIT_RESULT_SETTLE=30 run_wait agent-14g "$TMP_DIR/res14g.md" DONE 60
+assert_rc 0 "14g. Headless: finished run, shells text in the log -> 0 at once"
+[ $((SECONDS-t0)) -lt 10 ] || { echo "FAIL: 14g waited $((SECONDS-t0))s" >&2; exit 1; }
+
+# 14h: the run ended before the sentinel saw the marker: one more look finds it.
+d=$(headless_run agent-14h); echo 999999 > "$d/pid"; echo 0 > "$d/exit"; rm -f "$TMP_DIR/res14h.md"
+( sleep 0.5; printf "report\nDONE\n" > "$TMP_DIR/res14h.md" ) &
+WAIT_RESULT_INTERVAL=0.4 run_wait agent-14h "$TMP_DIR/res14h.md" DONE 10
+assert_rc 0 "14h. Headless: marker lands after the process ended -> 0, not 3"
+
+# 14f: an old run dir does not take over a Herdr agent of the same name.
+reset_stub
+d="$USE_AGENTS_RUN_DIR/agent-14f"; mkdir -p "$d"; echo 999999 > "$d/pid"; echo 0 > "$d/exit"
+run_wait agent-14f "$TMP_DIR/no-res14f.md" DONE 1
+assert_rc 4 "14f. Herdr agent with an old run dir of the same name -> Herdr logic, timeout 4"
+echo "$WAIT_OUT" | grep -q "EXITED" && { echo "FAIL: 14f used the old run dir, got: $WAIT_OUT" >&2; exit 1; }
 
 echo "ALL $passed_count TESTS PASSED"
