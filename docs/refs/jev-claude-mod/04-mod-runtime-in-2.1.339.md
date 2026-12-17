@@ -153,8 +153,8 @@ zstd -d claude-code.d.ts.zst -o claude-code.d.ts
 
 # 3. 取可打印串，查引擎状态名和报错文案
 python3 - <<'PY'
-import re
-data=open('~/.local/share/claude/versions/2.1.339','rb').read()
+import os, re
+data=open(os.path.expanduser('~/.local/share/claude/versions/2.1.339'),'rb').read()
 open('strings.txt','wb').write(b'\n'.join(m.group() for m in re.finditer(rb'[ -~]{6,}', data)))
 PY
 

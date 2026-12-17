@@ -141,3 +141,9 @@ ledgers default under `$HOME/.claude/observability/` — override with `CCOBS_DI
 `SKILL_ATLAS_DIR`.
 Handoff files use `HANDOFF_DIR` (default `${TMPDIR:-/tmp}`). External docs use
 `EXTERNAL_DOCS_DIR`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). It covers the code written for this repository.
+Vendored files keep their own licenses: `apps/session-lens/vendor/dsh/` (its
+own `LICENSE`) and `mods/types/claude-code.d.ts` (copied from Claude Code).
