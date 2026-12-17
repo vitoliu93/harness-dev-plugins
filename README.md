@@ -1,39 +1,83 @@
 # dev-kit
 
-Vito's **atom library** for Claude Code and Codex, packaged as one plugin. The
-repo root is the plugin root — 15 shared skills live under `skills/`; both hosts
-can discover hooks under `hooks/`. Retired skills and subagents live under `archive/`.
-North star: `docs/north-star.md`.
+**Your coding agent says "done". How do you know?**
 
-**Design principle (v2.0)**: project-agnostic atoms for the *agent* (`metadata.kind`:
-`meta` / `atom` / `sop`). Workflow SOPs that bind project infra (e.g. `ship`) live
-in the owning project plugin (`team-plugins`).
+dev-kit is a plugin for Claude Code and Codex. It does not trust an agent's own
+report. It makes the agent remember what you corrected, checks the evidence
+when the agent says it finished, and lets one agent dispatch and watch others.
+
+## Three parts
+
+### 1. It remembers your corrections
+
+You tell the agent the same rule ten times. dev-kit keeps it after the first:
+
+1. When the agent learns a rule from you, it writes one line,
+   `[LEARN] <type>: <rule>`. A Stop hook saves the line to `.claude/LEARNED.md`.
+2. An hourly job (`ccobs`) reads your local agent sessions (Claude Code, Codex,
+   Cursor and others), extracts the rules, and
+   merges the same rule into one line with a count.
+3. At the next session start, a hook puts the rules for this project into
+   context. This needs no model call.
+
+### 2. It checks the evidence, not the report
+
+`/chief-of-staff` supervises an agent that is already running. It reads the
+logs, commits, files and live data, not the agent's summary. It writes its
+instructions to the agent as a full task brief, not as your words forwarded.
+It interrupts a run that is busy but does not converge.
+
+The optional `dev-kit-fleet` mod does the watching without tokens. It wakes the
+supervisor when a worker ends a turn, a watched chat or git ref changes, a
+worker stalls, or a reminder is due, plus a heartbeat while workers are busy.
+When all workers wait on people, it sends nothing.
+
+### 3. It dispatches agents across CLIs
+
+`use-agents` starts Claude Code, Codex, pi, cursor-agent or Antigravity CLI as
+a separate agent and waits for its result file. With
+[Herdr](https://herdr.dev) installed, each agent gets its
+own tab that you can watch and take over. Without Herdr, the agent runs
+headless in the background. `orchestrate` and `ceo-mode` build teams on top of
+it.
 
 ## Install
 
-### Claude Code
-
-From any machine with the repo checked out at `<checkout-path>`:
+Claude Code:
 
 ```
-/plugin marketplace add <checkout-path>
+/plugin marketplace add vitoliu93/harness-dev-plugins
 /plugin install dev-kit@vito-agents
 ```
 
-Restart the session. Skills load as `dev-kit:<skill>` (for example,
-`/dev-kit:advanced-plan`).
-
-### Codex
+Codex:
 
 ```bash
-codex plugin marketplace add <checkout-path>
+codex plugin marketplace add vitoliu93/harness-dev-plugins
 codex plugin add dev-kit@vito-agents
 ```
 
-Restart the session. Skills load as `dev-kit:<skill>` (for example,
-`$dev-kit:advanced-plan`).
+Restart the session. Skills load as `dev-kit:<skill>`, for example
+`/dev-kit:advanced-plan` (Claude Code) or `$dev-kit:advanced-plan` (Codex).
 
-## Skills
+Requirements: [Bun](https://bun.sh), git, jq and python3. Without jq, the
+PreToolUse guards turn off. Optional: [Herdr](https://herdr.dev) for agent tabs.
+
+The hourly `ccobs` job is optional and runs on macOS through launchd. It calls
+a model through [pi](https://github.com/badlogic/pi-mono), and it does nothing
+until you write `llm.json` in `~/.claude/observability/`. Install it from a
+clone, not from the plugin cache, because the job keeps the script path:
+
+```bash
+git clone https://github.com/vitoliu93/harness-dev-plugins.git
+bash harness-dev-plugins/skills/ccobs/scripts/install.sh
+```
+
+The script also installs a nightly `autopilot` job. It stays idle until you
+fill `~/.claude/observability/autopilot/config.json`. Without the hourly job,
+the session-start hook still replays the last five lines of `LEARNED.md`.
+
+## All skills
 
 | Skill | What it does |
 |---|---|
@@ -53,29 +97,25 @@ Restart the session. Skills load as `dev-kit:<skill>` (for example,
 | session-lens | Open a live local page that shows one session as a Trajectory ledger and a Statistics table. |
 | spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
 
-Moved out (v2.0): `ship` → `team-plugins`.
-
-## Subagents
-
-No subagents ship since v2.49.0. Former agents are kept under `archive/agents/`
-and can be restored by moving a file back to `agents/`（已归档: `general-skills-executor` / `code-search` / `investigator`）.
-Delegation now goes through the
-`use-agents` skill (external CLI agents or the host's built-in agents).
+Skill design: each skill is short, `SKILL.md` holds only what the model would
+not do by itself, and details sit in `references/`. Retired skills and agents
+are in `archive/`. Project-specific workflows belong in your own project
+plugin, not here.
 
 ## Hooks
 
 `hooks/hooks.json` registers:
-- PreToolUse: `worktree-guard.sh`, `skill-atlas-guard.sh`, `skill-path-fallback.sh`
-- SessionStart: `session-replay.ts`, `plan-anchor.ts`
+
+- SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention), `plan-anchor.ts`
 - UserPromptSubmit: `understand.ts`
+- PreToolUse: `worktree-guard.sh`, `skill-atlas-guard.sh`, `skill-path-fallback.sh`
 - PostToolUse: `security-warning-relay.ts`, `plan-split.ts`
-- Stop: `learn-capture.ts`, ccobs `obs-enqueue.ts`
+- Stop: `learn-capture.ts`, `obs-enqueue.ts`, `todo-sweep.ts`
 - PostCompact: `compact-audit.ts`
 
-Hooks that inject text are kept only while `bun hooks/scripts/inject-evidence.ts`
-shows sessions following them.
-
-Restart after hook edits.
+A hook that only adds text to the context stays only while
+`bun hooks/scripts/inject-evidence.ts` shows that sessions follow it. Restart
+the session after you change a hook.
 
 ## Optional Mod: `mods/jev`
 
@@ -122,7 +162,7 @@ Manual: `mods/fleet/README.md`.
 ```
 .claude-plugin/   # plugin.json + marketplace.json
 .codex-plugin/    # Codex plugin.json
-skills/           # 14 active skills
+skills/           # 15 active skills
 hooks/            # shared hook registration + scripts
 mods/jev/         # optional Claude-only Mod (marketplace entry `dev-kit-jev`)
 mods/fleet/       # optional Claude-only Mod (marketplace entry `dev-kit-fleet`)
@@ -141,6 +181,12 @@ ledgers default under `$HOME/.claude/observability/` — override with `CCOBS_DI
 `SKILL_ATLAS_DIR`.
 Handoff files use `HANDOFF_DIR` (default `${TMPDIR:-/tmp}`). External docs use
 `EXTERNAL_DOCS_DIR`.
+
+Machine-local settings stay out of the repo, in the observability dir:
+`skill-aliases.json` (skill renames into your own private plugins, merged over
+`skills/skill-forge/aliases.json`; override the path with `SKILL_ALIASES_LOCAL`)
+and `repo-roots.txt` (one workspace root per line; the todo ledger finds repos
+one level below each root; `TODO_REPO_ROOTS` overrides it; default `~/codebase`).
 
 ## License
 

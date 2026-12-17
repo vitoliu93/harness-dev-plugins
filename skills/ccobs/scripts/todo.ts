@@ -102,7 +102,15 @@ export function reopenTodo(db: Database, id: string): boolean {
   return true;
 }
 
-const repoRoots = () => (process.env.TODO_REPO_ROOTS ?? `${homedir()}/work:${homedir()}/codebase/projects`).split(":");
+// Workspace roots: TODO_REPO_ROOTS, else one path per line in repo-roots.txt under the observability dir, else codebase/ under the home dir.
+const repoRoots = (): string[] => {
+  if (process.env.TODO_REPO_ROOTS) return process.env.TODO_REPO_ROOTS.split(":");
+  try {
+    const lines = readFileSync(join(OBS_DIR, "repo-roots.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    if (lines.length) return lines.map((l) => l.replace(/^~(?=\/|$)/, homedir()));
+  } catch {}
+  return [join(homedir(), "codebase")];
+};
 
 /** Main checkouts under the workspace roots, by directory name. A linked worktree has a .git file, so it is skipped. */
 export function knownRepos(): Map<string, string> {

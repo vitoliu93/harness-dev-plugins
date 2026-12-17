@@ -4,7 +4,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 
-import { canonical_skill, collect_usage } from "./skill_usage.ts";
+import { canonical_skill, collect_usage, load_identity_map } from "./skill_usage.ts";
 
 const ALIASES = {
   report: "no-ai-slop",
@@ -27,6 +27,22 @@ describe("canonical_skill", () => {
   test("preserves external canonical target", () => {
     expect(canonical_skill("campaign", ALIASES, NAMESPACE_FOLDS)).toBe("team-plugins:ship");
     expect(canonical_skill("team-plugins:ship", ALIASES, NAMESPACE_FOLDS)).toBe("team-plugins:ship");
+  });
+});
+
+describe("load_identity_map", () => {
+  test("a local overlay adds and overrides aliases", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "skill-aliases-"));
+    try {
+      fs.writeFileSync(path.join(tmp, "shared.json"), JSON.stringify({ aliases: { a: "x", b: "y" }, namespace_folds: { "old:": "new:" } }));
+      fs.writeFileSync(path.join(tmp, "local.json"), JSON.stringify({ aliases: { b: "team:z", c: "team:c" } }));
+      expect(load_identity_map(path.join(tmp, "shared.json"), path.join(tmp, "local.json"))).toEqual([{ a: "x", b: "team:z", c: "team:c" }, { "old:": "new:" }]);
+      expect(load_identity_map(path.join(tmp, "shared.json"), path.join(tmp, "missing.json"))[0]).toEqual({ a: "x", b: "y" });
+      fs.writeFileSync(path.join(tmp, "bad.json"), "{ not json");
+      expect(() => load_identity_map(path.join(tmp, "shared.json"), path.join(tmp, "bad.json"))).toThrow("skill-aliases overlay");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 

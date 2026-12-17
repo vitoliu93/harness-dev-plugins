@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { addTodo, askDecision, checkEvidence, closeTodo, countOpen, decide, expireDecisions, fileTodo, knownRepos, listDecisions, resolveRepo, mergeTodos, openDb, openTodos, projectFor, rememberRoot, reopenTodo, isTempProject, touchedSince } from "./todo.ts";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -137,6 +137,17 @@ function gitRepo(parent = mkdtempSync(join(tmpdir(), "todo-"))): { dir: string; 
   return { dir, parent, head: git("rev-parse", "HEAD").stdout.toString().trim() };
 }
 
+test("repo roots come from repo-roots.txt when TODO_REPO_ROOTS is unset", () => {
+  const { parent } = gitRepo();
+  const obs = mkdtempSync(join(tmpdir(), "obs-roots-"));
+  writeFileSync(join(obs, "repo-roots.txt"), `# workspace roots\n${parent}\n\n`);
+  const env: Record<string, string> = { ...process.env as Record<string, string>, CCOBS_DIR: obs };
+  delete env.TODO_REPO_ROOTS;
+  const run = Bun.spawnSync(["bun", "-e", `import { knownRepos } from ${JSON.stringify(join(import.meta.dir, "todo.ts"))}; console.log([...knownRepos().keys()].join(","))`], { env });
+  expect(run.stdout.toString().trim()).toBe("demo");
+  rmSync(obs, { recursive: true, force: true });
+});
+
 test("repo: named one wins, a non-repo workspace needs the name, worktrees are not repos", () => {
   const { dir, parent } = gitRepo();
   process.env.TODO_REPO_ROOTS = parent;
@@ -164,7 +175,7 @@ test("evidence: temp paths stripped, anchors checked against the repo", () => {
   expect(ok("deadbeef0")).toBe(false);
   expect(ok("missing/file.ts")).toBe(false);
   expect(ok("TypeError: x is not a function")).toBe(false);
-  expect(checkEvidence(dir, "/tmp/kox/r5.md §2")).toEqual({ reject: "temp-evidence" });
+  expect(checkEvidence(dir, "/tmp/proj/r5.md §2")).toEqual({ reject: "temp-evidence" });
   expect(checkEvidence(dir, "只有一句话")).toEqual({ reject: "no-anchor" });
   expect(checkEvidence(dir, `origin/dev ${head.slice(0, 8)}；复现 /tmp/ikt89r/x.log`)).toEqual({ evidence: `origin/dev ${head.slice(0, 8)}；复现` });
 });

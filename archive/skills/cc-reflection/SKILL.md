@@ -57,7 +57,7 @@ Run the scan script with the resolved range:
 
 Output: a JSON file path on stdout, summary stats on stderr. The JSON contains per-session aggregates (model, tool counts, durations, pushback counts) and `friction_moments` with verbatim user-pushback snippets, long-turn warnings, and confident-claim flags. All session JSONLs under `~/.claude/projects/` (across all projects) are scanned by default.
 
-To restrict to one project: add `--cwd ~/work`.
+To restrict to one project: add `--cwd ~/work/app`.
 
 ### Step 3 — Read the scan JSON
 

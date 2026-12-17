@@ -8,7 +8,8 @@
 //      Closing resolved items is distill's job: it sees the full session, not a summary.
 //   2. push one Feishu message; recipient lives in ${OBS_DIR}/notify.json:
 //        {"lark_user_id": "ou_xxx", "as": "bot"}
-//      no file → the message only lands in ${OBS_DIR}/todo-review.md
+//      no file → the message only lands in ${OBS_DIR}/todo-review.md; the HTML report is
+//      uploaded to Feishu Drive only when the file also sets "file_base"
 //
 // Items open longer than STALE_DAYS are listed, never closed: "nobody touched it"
 // is not "done", and the adoption rate has to see them.

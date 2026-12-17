@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Nightly: turn open ledger items into merged fixes. A script owns every transition; agents only
-// read code, write code and judge a diff. Design: workspace/docs/advanced-plans/2026-11-09-todo-autopilot/design.md
+// read code, write code and judge a diff.
 //
 //   bun autopilot.ts                     # respects the daily stamp
 //   bun autopilot.ts --force             # run now

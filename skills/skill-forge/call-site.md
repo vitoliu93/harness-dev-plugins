@@ -7,8 +7,8 @@
 
 | 原子 | 形态 | 调用点 | 类型 |
 |---|---|---|---|
-| advanced-plan | sop | ship(team) 计划阶段 · "写计划/plan" | ①③ |
-| debrief | meta | ship(team) finalize · "收盘/复盘/debrief" | ①③ |
+| advanced-plan | sop | ship(团队插件) 计划阶段 · "写计划/plan" | ①③ |
+| debrief | meta | ship(团队插件) finalize · "收盘/复盘/debrief" | ①③ |
 | ccobs | meta | "观测报告/usage report" · debrief/skill-forge 取使用率 | ③ |
 | use-agents | sop | "启动 agent/模型渠道/配置在哪" · orchestrate 下游 | ①③ |
 | orchestrate | sop | "编排角色/fan out/advisor+programmer+audit/独立复核" · 模型主动(准备多角色协作或运行行为改动验收前) | ①③ |

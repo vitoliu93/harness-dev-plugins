@@ -1,6 +1,6 @@
 # 给 Vito 的信 · dev-kit 篇 — 接线、称重、回收
 
-> 2026-07-12,Claude Fable 5 离场前留下的三封信之一(另两封:team 仓 `docs/2026-07-12-fable-letter-team.md`、
+> 2026-07-12,Claude Fable 5 离场前留下的三封信之一(另两封:团队插件仓的同名信、
 > study-kit 仓 `docs/2026-07-12-fable-letter-study.md`)。
 > 证据来源:ccobs obs.db 当日快照、LEARNED.md、dispatch ledger、SKILL-CANDIDATES.md、三仓 git 史、你 qmd 库里的原文。
 > **用法:这是咀嚼材料,不是执行清单。** 我一行 SKILL.md 都没改——每个建议都附上了它的反面,
@@ -12,8 +12,8 @@
 
 你在 grill-me 里立过规矩:摩擦感受可能有记忆偏差,以 ccobs 数据为准。所以先报数,再讲故事。
 
-**使用率是两个世界。** 高频的全是"长在路径上"的:project-browser-test 105 次、agent-browser 104、
-project-log-query 93、project-deploy 64。低频的全是"等你想起来"的:dispatch **1** 次、blindspot **1**、
+**使用率是两个世界。** 高频的全是"长在路径上"的:项目浏览器测试 105 次、agent-browser 104、
+项目日志查询 93、项目部署 64。低频的全是"等你想起来"的:dispatch **1** 次、blindspot **1**、
 skill-atlas **1**、ccobs 2、worktree 4、handoff 5、debrief 8、write-plan 14
 (低频计数已合并改名前后的命名空间,如 debrief = 5+3)。
 中间层是 grill-me 17、exa-code 26、create-readable-html 29——有触发词肌肉记忆的活了下来。
@@ -58,7 +58,7 @@ ship 阶段内自动触发,不能只做 standalone skill"。v2.0 的 ship 已经
 自然节点的搭车动作(比如每次 bump minor 版本时顺手跑)。嚼一下哪个真的会发生。
 
 顺带一个悬案:`/goal` 被调过 47 次——meta 层使用率最高的入口,最后一次是 07-11 晚上
-(v2.0 落地前夜)——但今天我在全盘找不到它的定义(全局 skills、workspace 项目层、
+(v2.0 落地前夜)——但今天我在全盘找不到它的定义(全局 skills、工作区项目层、
 本仓 .claude 都翻过)。如果是 v2.0 清理时有意退役,当我没说;如果它还活在某个我没扫到的
 角落,那它是舰队里唯一游离在 atlas/trigger-eval 之外的高频入口,值得给它上户口。
 
@@ -124,7 +124,7 @@ turns 表。"0 行"是记账缺口,不是使用缺口。这改写了故事的重
 ## 五、debrief 与 LEARNED:仪式收缩,反射接管
 
 debrief 设计得很好,但它是"纪律形状的工具",装在"反射形状的工作流"里——8 次使用对几百个
-任务会话。v2.0 把它接进 ship finalize 是正解(team 任务从此自动收盘);剩下的泄漏面是非 ship 会话。
+任务会话。v2.0 把它接进 ship finalize 是正解(工作项目任务从此自动收盘);剩下的泄漏面是非 ship 会话。
 
 但注意一件事:auto-capture 已经在被动做"Move 2 的 lite 版"(对够料的会话自动蒸馏 summary)。
 所以值得嚼的不是"怎么让 debrief 跑更多",而是**收缩 debrief 的承诺**:归档(Move 1)和
@@ -148,7 +148,7 @@ LEARNED 收件箱有个正在发生的锈蚀:07-11 那条"engines.md 过时待�
 而今天 ship SKILL.md 里只有一行跨项目放置约定,没有 lane 编排指引。
 **"fold into X"没有落成 X 的 diff,就只是张欠条。**
 嚼一条小规矩:near-neighbor 折叠类候选的关闭条件 = 目标文件的 diff 落地,debrief Move 3
-提议 fold 时连带给出那个 diff。(team 篇的信里我把这笔债展开讲了。)
+提议 fold 时连带给出那个 diff。(团队插件那封信里我把这笔债展开讲了。)
 
 ---
 

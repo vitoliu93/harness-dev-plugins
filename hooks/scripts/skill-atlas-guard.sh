@@ -43,7 +43,7 @@ fi
 
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
 # Scope to the dev-kit plugin repo ONLY — skill-atlas audits THIS fleet and the
-# atlas freshness marker is dev-kit's. Other plugin repos (e.g. team) have
+# atlas freshness marker is dev-kit's. Other plugin repos (e.g. a team plugin) have
 # their own skills/*/SKILL.md we must not gate against dev-kit's atlas.
 [ "$(jq -r '.name // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null)" = "dev-kit" ] || exit 0
 

@@ -2,6 +2,7 @@
 // Report skill usage after folding renamed and namespaced identities.
 // Ported 1:1 from skill_usage.py; sqlite3 is replaced by bun:sqlite (readonly).
 
+import fs from "node:fs";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { parseCli, pyHome, pyJsonDumps, pyJsonParse, pyResolve, pyStr, readTextStrict, type CliSpec } from "./pycompat.ts";
@@ -9,10 +10,18 @@ import { parseCli, pyHome, pyJsonDumps, pyJsonParse, pyResolve, pyStr, readTextS
 const DEFAULT_DB = path.join(pyHome(), ".claude", "observability", "obs.db");
 const DEFAULT_ALIASES = path.join(pyResolve(path.join(import.meta.dir, "..", "..")), "skill-forge", "aliases.json");
 
-export function load_identity_map(p: string): [Record<string, string>, Record<string, string>] {
+// Machine-local renames (private plugins) live outside the repo and win over the shared file.
+const LOCAL_ALIASES = process.env.SKILL_ALIASES_LOCAL ?? path.join(process.env.CCOBS_DIR ?? path.join(pyHome(), ".claude", "observability"), "skill-aliases.json");
+
+export function load_identity_map(p: string, local = LOCAL_ALIASES): [Record<string, string>, Record<string, string>] {
   const data = pyJsonParse(readTextStrict(p));
-  const aliases = data?.aliases ?? {};
-  const namespaceFolds = data?.namespace_folds ?? {};
+  let extra: any = {};
+  if (fs.existsSync(local)) {
+    try { extra = pyJsonParse(readTextStrict(local)); } catch (e) { throw new Error(`skill-aliases overlay ${local}: ${e}`); }
+  }
+  const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const aliases = { ...obj(data?.aliases), ...obj(extra?.aliases) } as Record<string, string>;
+  const namespaceFolds = { ...obj(data?.namespace_folds), ...obj(extra?.namespace_folds) } as Record<string, string>;
   return [aliases, namespaceFolds];
 }
 

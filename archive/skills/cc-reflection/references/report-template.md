@@ -37,7 +37,7 @@ In either variant, the header MUST include both the nominal scan window and the 
 ### 1.1 <one-line pattern name> [反复出现 2 次]
 
 **证据 (N occurrences):**
-- `2026-05-27T14:32` session `abc12345` cwd `~/work`:
+- `2026-05-27T14:32` session `abc12345` cwd `~/work/app`:
   - vito (verbatim): "<...>"
   - cc 行为: <...>
 - `2026-05-27T15:48` session `def67890`: <同上格式>

@@ -195,10 +195,11 @@ export async function publishReport(db: Database, input: { top: { id: string; ne
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `todo-report-${d.date}.html`);
   writeFileSync(file, renderReport(d, cli));
-  if (dryRun) return { file, line: null };
+  // No file_base in notify.json: nothing to link to, so the page stays local and is not uploaded.
+  if (dryRun || !cfg.file_base) return { file, line: null };
   const up = Bun.spawnSync(["lark-cli", "drive", "+upload", "--as", "user", "--file", `./${file.split("/").pop()}`, "--name", `工作报告 ${d.date}.html`], { cwd: dir, stdout: "pipe", stderr: "pipe" });
   const token = up.exitCode === 0 ? up.stdout.toString().match(/"file_token"\s*:\s*"([^"]+)"/)?.[1] : null;
-  if (!token || !cfg.file_base) { console.error(`todo-report: upload failed: ${up.stderr.toString().slice(0, 200)}`); return { file, line: null }; }
+  if (!token) { console.error(`todo-report: upload failed: ${up.stderr.toString().slice(0, 200)}`); return { file, line: null }; }
   const n = (l: string) => d.flow.find((f) => f.label === l)!.n;
   const line = `**工作报告 ${d.date}**：修好 ${n("修好落地")} 条，等你裁定 ${n("待裁定存量")} 条，还开着 ${n("还开着")} 条。${cfg.file_base}${token}`;
   return { file, line };

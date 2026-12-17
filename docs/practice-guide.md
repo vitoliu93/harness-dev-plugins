@@ -16,8 +16,8 @@
 
 | 场景 | 你说 | 发生什么 |
 |---|---|---|
-| 开发任务(team 项目) | 直接说需求,或贴 issue URL | **team ship 五段**:上下文收集 → 可验收计划 → 实施 → E2E 验收 → finalize 收尾(S 号快道免计划文档) |
-| 非 team 的多步任务 | "立项 / advanced-plan" | advanced-plan:goal/spec/todo + worktree 隔离,每 phase 带验收字段 |
+| 开发任务(工作项目) | 直接说需求,或贴 issue URL | **团队 ship 五段**:上下文收集 → 可验收计划 → 实施 → E2E 验收 → finalize 收尾(S 号快道免计划文档) |
+| 其他多步任务 | "立项 / advanced-plan" | advanced-plan:goal/spec/todo + worktree 隔离,每 phase 带验收字段 |
 | 多角色协作 | "安排 advisor/programmer/audit" / "并行做" | orchestrate:拆角色、排依赖、验收，并在 Herdr 中给每个角色一个 tab |
 | 启动一个 agent | "用 fable" / "开 cursor-agent" / "配置在哪" | use-agents:读取本机渠道，给出 Herdr 或 headless 启动方式 |
 | 要第二意见 | "第二意见 / 校审" | orchestrate 安排 advisor；use-agents 只负责启动选定渠道 |
@@ -37,7 +37,7 @@
 2. **debrief 产出质量**:memory 是"下次会话没它会错"的干货,还是又滑回事故日记?归档动作烦不烦?
 3. **orchestrate 协作质量**:角色是否过多?交接是否清楚?Herdr tab 是否按时关闭?
 4. **LEARNED.md 会不会积垃圾**:回放 5 条够不够,标记打得勤不勤,debrief 毕业及不及时。
-5. **team ship 五段跑得顺吗**:收尾是否正确接到 gitee-issue-finalize,E2E 是否按场景(前端/后端/agent/ops)选对了验收方式。
+5. **团队 ship 五段跑得顺吗**:收尾是否正确接到 gitee-issue-finalize,E2E 是否按场景(前端/后端/agent/ops)选对了验收方式。
 6. **北极星三指标**(粗感即可,不用记账):收盘时有没有东西可沉淀?执行 token 有多少跑在外部引擎?一个任务纠正了我几次?
 
 ## 维护节律

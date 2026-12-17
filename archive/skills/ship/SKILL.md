@@ -47,7 +47,7 @@ Classify by observable facts, not vibes. Announce the size and what gets skipped
 
 ### 1a. Fetch issue context (if issue URL detected)
 
-**Extension point `issue-context`**: spawn the project's issue operator agent (e.g. team plugin's `gitee-operator`) to fetch issue detail + comments. No such agent available → fetch via MCP tools or ask the user to paste the issue body. Merge into grilling context. Skip for plain-text requirements.
+**Extension point `issue-context`**: spawn the project's issue operator agent (e.g. a team plugin's `gitee-operator`) to fetch issue detail + comments. No such agent available → fetch via MCP tools or ask the user to paste the issue body. Merge into grilling context. Skip for plain-text requirements.
 
 ### 1b. Blind spot pass (M/L + 生疏信号 only)
 
@@ -141,7 +141,7 @@ Two halves — project landing, then knowledge sedimentation.
 
 Resolve each role against the agents/skills the current project provides; skip silently when absent:
 
-| Role | Look for | Example (team) | Fallback |
+| Role | Look for | Example (team plugin) | Fallback |
 |---|---|---|---|
 | `verify` | project E2E/frontend tester agent | `team-frontend-tester` | ship-tester already ran |
 | `deploy` | project deployer agent/skill | `k8s-deployer` | skip — deploying is opt-in |

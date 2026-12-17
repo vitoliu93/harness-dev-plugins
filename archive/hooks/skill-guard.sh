@@ -38,8 +38,8 @@ is_exempt() {
   return 1
 }
 
-# The one dispatch sentence — kept byte-identical with team-plugins'
-# team-agent-guard.sh so both plugins say the same thing.
+# The one dispatch sentence — kept byte-identical with the matching guard
+# in the team plugin so both plugins say the same thing.
 DISPATCH='派给独立 agent 执行：按 use-agents 技能挑一个外部 agent（composer / grok / codex）或任意 subagent，prompt 写清技能名、意图和关键参数，只带回结论。'
 
 deny() {

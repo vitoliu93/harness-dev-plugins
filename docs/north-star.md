@@ -52,7 +52,7 @@
 编排层   orchestrate(拆角色、排依赖、验收、关闭 Herdr tabs) · 项目插件的生命周期 SOP
 战术层   advanced-plan · use-agents(启动独立 agent、读取渠道和配额) · grill-me
 执行层   Explore · Claude Code / pi / cursor-agent · 项目自己的执行器
-项目层   team 插件的 gitee-ent MCP / project-browser-test / project-deploy / gitee-issue-finalize
+项目层   团队插件的 gitee-ent MCP / 项目浏览器测试 / 项目部署 / gitee-issue-finalize
 沉淀层   debrief(收盘三件套)· memory(带生命周期)· skill-forge(技能铸造,消化自 yao-meta-skill)
 思考层   spark-me(按卡点请 1～3 位贤者,把模糊直觉切成精确问题)
 学习层   无在役技能(teach-me 已归档)
@@ -72,10 +72,10 @@
 2. **收盘 = 三个正交动作**(Trellis):归档(archive)、蒸馏(distill → memory)、
    固化(promote → skill)。各自幂等、可跳过,合成一个 debrief 技能。
 3. **全局×项目粘连的正确形状是"具名扩展点"**,不是硬编码。ship Stage 1a 已经隐式依赖
-   team 的 gitee-operator（已归档）(未声明,出了 team 环境即静默断裂)——需求真实存在,只差显式化:
+   团队插件的 gitee-operator（已归档）(未声明,出了团队环境即静默断裂)——需求真实存在,只差显式化:
    ship 定义 issue-context / verify / deploy / finalize 四个扩展点,按角色关键词解析到
    项目级 agent,缺省回退内置行为。
-   (v2.0 更新:ship 迁居 team 插件后,粘连问题被彻底消解而非桥接——编排层直接持有项目
+   (v2.0 更新:ship 迁居团队插件后,粘连问题被彻底消解而非桥接——编排层直接持有项目
    基建,扩展点机制随之退役;dev-kit 只留零绑定原子。)
 4. **跨引擎编排第一步是"引擎卡片 + 简报契约",不是调度系统**。dscode/arkcode 就是 claude
    二进制换后端——整个插件生态原样可用、配额独立,这是独有优势。hermes 的铁律直接采纳:
@@ -103,7 +103,7 @@
   **刻意推迟**(按 debrief 自己的 3 次规则):skill bundles、dispatch workflow 模板
   ——等真实场景重复出现 3 次再固化,先进入实战期。
 - **v2.0(受众分层 + 减法)✅ 2026-07-12**:ship 重构为五段生命周期(上下文收集 →
-  可验收计划 → 实施 → E2E 验收 → finalize 收尾)并迁居 team-plugins——编排层归
+  可验收计划 → 实施 → E2E 验收 → finalize 收尾)并迁居团队插件——编排层归
   项目插件,dev-kit 收敛为零绑定原子库(14 skills / 3 agents)。ship-tester/ship-analyst/
   cto-audit 归档:逐项验证改由计划内机检验收条款 + 项目 E2E 段承担。改名立受众原则:
   write-plan→advanced-plan(改回)、html-doc→create-readable-html(名字说动作;领域词名字如
@@ -127,7 +127,7 @@
   教训入演进原则:北极星文档本身是 cto-audit 漂移检查的对象。
 - **v2.21(北极星校准 + 收敛)2026-08-05**:四支柱落笔;技能 24→17 六合并
   (report→no-ai-slop、blindspot→grill-me、quiz-me+stepping-stone→study-coach、
-  docs-organize→context-audit、plan-prototype→use-html、campaign→team ship),
+  docs-organize→context-audit、plan-prototype→use-html、campaign→团队 ship),
   旧名入 alias 表——atlas 修好稳定身份前,用量数据不得作删除依据(fired-once
   假象:同会话同时打出 `ship` 与 `team-plugins:ship`);全体 skill 标
   `metadata.kind: meta|atom|sop`。P0:distill 崩溃修复 + 管线心跳。
