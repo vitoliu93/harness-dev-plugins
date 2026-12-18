@@ -107,9 +107,8 @@ plugin, not here.
 `hooks/hooks.json` registers:
 
 - SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention), `plan-anchor.ts`
-- UserPromptSubmit: `understand.ts`
 - PreToolUse: `worktree-guard.sh`, `skill-atlas-guard.sh`, `skill-path-fallback.sh`
-- PostToolUse: `security-warning-relay.ts`, `plan-split.ts`
+- PostToolUse: `security-warning-relay.ts`
 - Stop: `learn-capture.ts`, `obs-enqueue.ts`, `todo-sweep.ts`
 - PostCompact: `compact-audit.ts`
 

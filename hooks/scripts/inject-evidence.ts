@@ -23,8 +23,6 @@ type Hook = { name: string; fired: (injected: string) => boolean; followed: (t: 
 const listed = (injected: string, re: RegExp) => [...injected.matchAll(re)].map((m) => m[1]);
 
 export const HOOKS: Hook[] = [
-  { name: "understand", fired: (s) => s.includes("<understand-first>"), followed: (t) => t.text.includes("【理解】目标") },
-  { name: "plan-split", fired: (s) => s.includes("写一行 `拆分：`"), followed: (t) => /^拆分[：:]/m.test(t.text) },
   // session-replay carries two conventions; each is judged on its own
   { name: "session-replay/todo", fired: (s) => s.includes("<todo-convention>"), followed: (t) => t.tools.includes("todo.ts") },
   { name: "session-replay/learn", fired: (s) => s.includes("<learn-convention>"), followed: (t) => /^\[LEARN\]/m.test(t.text) },

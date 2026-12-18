@@ -6,13 +6,13 @@ const say = (text: string, input?: object) => JSON.stringify({ type: "assistant"
 
 test("a hook counts as followed only when a later turn does what it asked", () => {
   const got = scan([
-    say("【理解】目标：too early, before the injection"),
-    inject("<understand-first>…</understand-first>"),
+    say("[LEARN] feedback: too early, before the injection"),
+    inject("<learn-convention>…</learn-convention>"),
     inject("<plan-anchor>\nContext was just compacted.\n</plan-anchor>"),
     inject("<todo-convention>…</todo-convention>"),
-    say("【理解】目标：ship it", { command: "rg -n retry src" }),
+    say("[LEARN] feedback: ship it", { command: "rg -n retry src" }),
   ].join("\n"));
-  expect(Object.fromEntries(got)).toEqual({ understand: true, "session-replay/todo": false });
+  expect(Object.fromEntries(got)).toEqual({ "session-replay/learn": true, "session-replay/todo": false });
 });
 
 test("verdict", () => {

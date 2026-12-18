@@ -25,7 +25,7 @@ herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label '<label>
 ```
 
 `DEVKIT_DELEGATED=1` tells dev-kit hooks the agent was dispatched, so the
-user-facing injections (understand-first, todo triage) skip it. Keep it.
+user-facing injections (todo triage) skip it. Keep it.
 
 The agent must live in the caller's workspace. `HERDR_WORKSPACE_ID` (also injected
 at session start as `<herdr-context>`) names it; never create or pick another

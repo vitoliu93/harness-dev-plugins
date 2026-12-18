@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { READ_ONLY_TOOLS, extractJson, llmConfigHint, piCall, resolveModel } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
 import { AUTOPILOT_DIR, closeTodo, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
-import { isTaskCard } from "../../../hooks/scripts/understand.ts";
+import { isTaskCard } from "../../../hooks/scripts/task-card.ts";
 
 const DB_PATH = join(OBS_DIR, "obs.db");
 const PROMPT_TPL = readFileSync(join(import.meta.dir, "distill-prompt.md"), "utf8");
@@ -134,7 +134,7 @@ function applyTodos(s: { session_id: string; cwd: string | null }, j: any): void
 // 存量库迁移;已有则跳过
 db.exec("PRAGMA busy_timeout = 5000");
 migrateTodos(db);
-for (const col of ["sop_candidate TEXT", "conclusion TEXT", "files TEXT", "understanding TEXT"]) {
+for (const col of ["sop_candidate TEXT", "conclusion TEXT", "files TEXT"]) {
   try { db.exec(`ALTER TABLE observations ADD COLUMN ${col}`); } catch {}
 }
 const sessionFilter = opt("--session");
@@ -194,8 +194,8 @@ const tomb = db.prepare(
 const put = db.prepare(
   `INSERT OR REPLACE INTO observations
    (session_id, distilled_at, distill_model, task_type, outcome, corrections,
-    dispatch_engine, dispatch_result, summary, learn_candidates, sop_candidate, conclusion, files, understanding)
-   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    dispatch_engine, dispatch_result, summary, learn_candidates, sop_candidate, conclusion, files)
+   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 );
 
 let ok = 0;
@@ -228,7 +228,6 @@ for (const s of pending) {
       j.sop_candidate ? String(j.sop_candidate).slice(0, 60) : null,
       j.conclusion ? String(j.conclusion).slice(0, 200) : null,
       JSON.stringify(Array.isArray(j.files) ? j.files.slice(0, 6).map(String) : []),
-      ["absent", "shown", "confirmed", "edited"].includes(j.understanding) ? j.understanding : null,
     );
     applyTodos(s, j);
     ok++;
