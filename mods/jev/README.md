@@ -128,3 +128,6 @@ its job, and two multi-skill tasks. Every other installed skill is a
 distractor. It prints the top five scores per case, recall, false positives
 and the margin between the lowest wanted score and the highest unwanted one;
 the 0.75 threshold has to sit between them.
+
+Set `JEV_MODEL` to run either script on another version, for example
+`JEV_MODEL=jev-1.16.0`. It does not change the model the Mod itself uses.

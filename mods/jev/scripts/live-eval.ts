@@ -16,11 +16,12 @@ const cases=[
  {name:"unrelated",prompt:"Explain how to pick a readable button color in one sentence.",recent:[],want:[]},
 ];
 if(import.meta.main){
+ const model=process.env.JEV_MODEL||"jev-1.13.0";
  const key=process.env.TYPESAFE_API_KEY;
  if(!key)throw new Error("Set TYPESAFE_API_KEY; only fictional data is sent.");
  const reports=[];
  for(const c of cases){
-  const {body,snapshot}=makeRequest({prompt:c.prompt,recent:c.recent,skills},"jev-1.13.0",[key]);
+  const {body,snapshot}=makeRequest({prompt:c.prompt,recent:c.recent,skills},model,[key]);
   const start=performance.now();
   const response=await fetch("https://api.typesafe.ai/v1/systemone",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body,signal:AbortSignal.timeout(10000)});
   if(!response.ok)throw new Error(`Jev HTTP ${response.status}`);
