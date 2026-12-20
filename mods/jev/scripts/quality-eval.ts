@@ -3,7 +3,7 @@
 import { makeRequest, decide, skillsFrom } from "../hooks/core.ts";
 import { scanSkills } from "./scan-skills.ts";
 const key = process.env.TYPESAFE_API_KEY; if (!key) throw new Error("Set TYPESAFE_API_KEY; your skill names and descriptions are sent.");
-const model = process.env.JEV_MODEL || "jev-1.13.0";
+const model = process.env.JEV_MODEL || "jev-1.16.0";
 const skills = skillsFrom(await scanSkills(process.env.HOME!, process.cwd()), [key]);
 // `ok`: acceptable extras; `known`: a real miss we keep visible without failing the run.
 type Case = { name: string; prompt: string; recent?: { role: string; text: string }[]; want: string[]; ok?: string[]; known?: string };
@@ -55,6 +55,6 @@ for (const c of cases) {
   rows.push({ case: c.name, known: c.known, ms, bytes: new TextEncoder().encode(body).length, scored: snapshot.skills.length, chosen, miss: c.want.filter(w => !chosen.includes(w)), fp, top5: scored.slice(0, 5).map(s => `${s.name}=${s.p.toFixed(2)}`) });
   console.log(JSON.stringify(rows.at(-1)));
 }
-// Margin: the lowest score of a wanted skill against the highest score of an unwanted one; the 0.75 threshold must sit between them.
+// Margin: the lowest score of a wanted skill against the highest score of an unwanted one; the 0.9 threshold must sit between them.
 console.log(JSON.stringify({ cases: cases.length, recall: `${hits}/${wants}`, false_positives: fps, lowest_wanted: +low.toFixed(2), highest_unwanted: +high.toFixed(2), catalogue: skills.length, total_s: Math.round((performance.now() - t0) / 1000) }));
 if (hits < wants || fps) process.exitCode = 1;

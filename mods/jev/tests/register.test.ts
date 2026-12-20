@@ -70,7 +70,7 @@ describe("register",()=>{
   const f=fixture(on,{skills:[]});const result=await $.prompt.submit(prompt);expect(f.sent).toEqual([]);expect(result.context).toBeUndefined();
  });
  test("nothing above threshold injects nothing",async($,on)=>{
-  const f=fixture(on,{skills:[skills[2]],answer:{answers:{s0:{type:"noul",noul:0.74}}}});const result=await $.prompt.submit(prompt);
+  const f=fixture(on,{skills:[skills[2]],answer:{answers:{s0:{type:"noul",noul:0.89}}}});const result=await $.prompt.submit(prompt);
   expect(f.sent.length).toBe(1);expect(result.context).toBeUndefined();
  });
  test("a downstream failure is not replayed by the Mod",async($,on)=>{

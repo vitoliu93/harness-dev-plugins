@@ -42,13 +42,13 @@ Options go in user or `--settings` settings under
 | Option | Default | Meaning |
 |---|---|---|
 | `apiKey` | — | TypeSafe key. Prefer the environment variable. |
-| `model` | `jev-1.13.0` | TypeSafe model version. |
+| `model` | `jev-1.16.0` | TypeSafe model version. |
 | `timeoutMs` | `3000` | Extra time budget per prompt, clamped to 200–8000. |
 
 ## What the model sees
 
 Only when something matched. A `<jev-skills>` block listing every skill Jev
-scored at 0.75 or above, best first, with no cap on the count. Nothing matched
+scored at 0.9 or above, best first, with no cap on the count. Nothing matched
 means nothing is injected. The block says in plain words that it is advice;
 your instructions, `orchestrate` team order and `use-agents` quota checks still
 win.
@@ -127,7 +127,7 @@ context can resolve, hard negatives that share a word with a skill but are not
 its job, and two multi-skill tasks. Every other installed skill is a
 distractor. It prints the top five scores per case, recall, false positives
 and the margin between the lowest wanted score and the highest unwanted one;
-the 0.75 threshold has to sit between them.
+the 0.9 threshold has to sit between them.
 
 Set `JEV_MODEL` to run either script on another version, for example
-`JEV_MODEL=jev-1.16.0`. It does not change the model the Mod itself uses.
+`JEV_MODEL=jev-1.14.0`. It does not change the model the Mod itself uses.

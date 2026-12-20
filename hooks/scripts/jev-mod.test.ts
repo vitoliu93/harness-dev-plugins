@@ -50,12 +50,12 @@ describe("Jev shaping",()=>{
   const c=makeRequest({prompt:"中".repeat(3000),recent:[],skills:skills(85,"中".repeat(200))},"jev-test");
   expect(size(c.body)).toBeLessThanOrEqual(40000);expect(c.body.length).toBeLessThan(size(c.body));expect(c.snapshot.skills.length).toBeGreaterThan(30);
  });
- test("every skill at or above 0.75 is kept in score order; none below",()=>{
+ test("every skill at or above 0.9 is kept in score order; none below",()=>{
   expect(decide(response(),snapshot).skills).toEqual([skill]);
-  expect(decide(response(0.74),snapshot).skills).toEqual([]);
+  expect(decide(response(0.89),snapshot).skills).toEqual([]);
   expect(decide(response(0.2),snapshot)).toEqual({skills:[]});
   const many={...snapshot,skills:Array.from({length:6},(_,i)=>({...skill,id:`s${i}`,name:`fiction-${i}`}))};
-  const res:any={answers:{}};for(const s of many.skills)res.answers[s.id]={type:"noul",noul:[0.75,0.5,1,0.9,0.749,0.8][Number(s.id.slice(1))]};
+  const res:any={answers:{}};for(const s of many.skills)res.answers[s.id]={type:"noul",noul:[0.9,0.5,1,0.95,0.899,0.92][Number(s.id.slice(1))]};
   res.answers.invented={type:"noul",noul:1};
   const out=decide(res,many);expect(out.skills.map(s=>s.name)).toEqual(["fiction-2","fiction-3","fiction-5","fiction-0"]);
  });

@@ -43,7 +43,7 @@ export function register(on: On, options: PluginOptions): void {
           const full: Snapshot = { prompt: e.text, recent, skills: skillsFrom(rawSkills, [key]) };
           // Nothing to choose between: no request, no context cost.
           if (!full.skills.length) return null;
-          const model = typeof options.model === "string" ? options.model : "jev-1.13.0";
+          const model = typeof options.model === "string" ? options.model : "jev-1.16.0";
           const { body, snapshot } = makeRequest(full, model, [key]);
           if (expired) return null;
           const response = await $.http.fetch("https://api.typesafe.ai/v1/systemone", {

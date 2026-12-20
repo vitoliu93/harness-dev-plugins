@@ -10,7 +10,7 @@ const args = process.argv.slice(2);
 const opt = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
 const off = (why: string): never => { console.log("JEV off: " + why); process.exit(1); };
 const key = process.env.TYPESAFE_API_KEY || off("TYPESAFE_API_KEY not set");
-const model = process.env.JEV_MODEL || "jev-1.13.0";
+const model = process.env.JEV_MODEL || "jev-1.16.0";
 const KEEP = Number(process.env.JEV_KEEP_THRESHOLD || 0.5);
 
 const redact = (s: string) => s.split(key).join("[REDACTED]"); // only the Jev key itself; everything else is sent as is

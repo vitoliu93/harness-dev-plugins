@@ -16,7 +16,7 @@ const cases=[
  {name:"unrelated",prompt:"Explain how to pick a readable button color in one sentence.",recent:[],want:[]},
 ];
 if(import.meta.main){
- const model=process.env.JEV_MODEL||"jev-1.13.0";
+ const model=process.env.JEV_MODEL||"jev-1.16.0";
  const key=process.env.TYPESAFE_API_KEY;
  if(!key)throw new Error("Set TYPESAFE_API_KEY; only fictional data is sent.");
  const reports=[];

@@ -3,7 +3,7 @@ export type SkillMeta = { id: string; name: string; description: string };
 export type Snapshot = { prompt: string; recent: { role: string; text: string }[]; skills: SkillMeta[] };
 type Question = { type: "noul"; instructions: string };
 export type Decision = { skills: SkillMeta[] };
-export const SKILL_THRESHOLD = 0.75;
+export const SKILL_THRESHOLD = 0.9;
 export const RECENT_BUDGET = 25_000;
 export const REQUEST_BUDGET = 40_000;
 const object = (x: unknown): Record<string, any> => x && typeof x === "object" && !Array.isArray(x) ? x as Record<string, any> : {};
