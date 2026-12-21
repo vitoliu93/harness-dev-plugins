@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { extractJson, piCall, resolveModel } from "./pi-call.ts";
+import { deepseekPeak, extractJson, piCall, resolveModel } from "./pi-call.ts";
 
 const DIR = mkdtempSync(join(tmpdir(), "pi-call-test-"));
 const SAVED = process.env.CCOBS_DIR;
@@ -71,4 +71,16 @@ test("piCall: tools stay off unless the caller asks", async () => {
   expect(seen[1][seen[1].indexOf("--tools") + 1]).toBe("read,grep");
   // the rest of the seal holds either way
   for (const argv of seen) expect(argv).toContain("--no-context-files");
+});
+
+test("deepseekPeak follows Beijing weekday peak hours", () => {
+  const at = (iso: string) => deepseekPeak(new Date(iso));
+  expect(at("2026-12-21T01:00:00Z")).toBe(true); // Mon 09:00 BJ
+  expect(at("2026-12-21T03:59:00Z")).toBe(true); // Mon 11:59
+  expect(at("2026-12-21T04:00:00Z")).toBe(false); // Mon 12:00
+  expect(at("2026-12-21T06:30:00Z")).toBe(true); // Mon 14:30
+  expect(at("2026-12-21T10:00:00Z")).toBe(false); // Mon 18:00
+  expect(at("2026-12-20T00:59:00Z")).toBe(false); // Sun 08:59
+  expect(at("2026-12-19T02:00:00Z")).toBe(false); // Sat 10:00
+  expect(at("2026-12-25T23:00:00Z")).toBe(false); // Sat 07:00 BJ, Fri in UTC
 });

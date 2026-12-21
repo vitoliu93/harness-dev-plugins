@@ -11,11 +11,12 @@
 //   bun distill.ts --limit 5
 //   bun distill.ts --dry-run        # print digest+prompt for one session, call nothing
 //   bun distill.ts --session <id>   # redo one session (e.g. after prompt/model swap)
+//   bun distill.ts --force          # run even in DeepSeek peak hours
 
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { READ_ONLY_TOOLS, extractJson, llmConfigHint, piCall, resolveModel } from "./pi-call.ts";
+import { READ_ONLY_TOOLS, deepseekPeak, extractJson, llmConfigHint, piCall, resolveModel } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
 import { AUTOPILOT_DIR, closeTodo, todoOff, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
 import { isTaskCard } from "../../../hooks/scripts/task-card.ts";
@@ -181,6 +182,11 @@ if (flag("--dry-run")) {
 const model = resolveModel("distill");
 if (!model) {
   console.log(`ccobs distill: ${llmConfigHint()}`);
+  process.exit(0);
+}
+// Pending sessions wait for the first off-peak hourly run.
+if (model.startsWith("deepseek/") && !sessionFilter && !flag("--force") && deepseekPeak(new Date())) {
+  console.log(`ccobs distill: DeepSeek peak hours, ${pending.length} session(s) wait for off-peak`);
   process.exit(0);
 }
 // retention 清掉原始 JSONL 之后，这个会话永远蒸馏不出来了。留一条墓碑把它

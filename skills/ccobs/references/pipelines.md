@@ -15,6 +15,8 @@ bun "$CCOBS_SKILL_DIR/scripts/rollup.ts" --dry-run
 ```
 
 - Incremental, watermarked on `distilled_at` (never `ended_at`: distill lags and retries)
+- With a `deepseek/` distill model, distill skips DeepSeek peak hours (Beijing weekdays
+  9-12 and 14-18, double price); `--force` or `--session` runs anyway
 - The model only classifies new candidates as "same as rule #n" or "new"; counts and
   wording are done in code, so a hand-edited line is never reworded
 - Refuses to write if the digest changed while it was merging; keeps 5 backups in `rules/.bak/`

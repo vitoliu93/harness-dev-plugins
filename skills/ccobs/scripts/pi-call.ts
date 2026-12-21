@@ -104,6 +104,19 @@ export function fallbackModel(model: string): string | null {
   return next.includes(":") || !level ? next.trim() : `${next.trim()}:${level}`;
 }
 
+/**
+ * DeepSeek's own API bills double in peak hours: Beijing time, Monday to Friday,
+ * 9:00-12:00 and 14:00-18:00 (api-docs.deepseek.com/quick_start/pricing).
+ * Chinese public holidays are off-peak there; this treats them as peak, which only delays work.
+ */
+export function deepseekPeak(now: Date): boolean {
+  const bj = new Date(now.getTime() + 8 * 3600_000);
+  const day = bj.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const h = bj.getUTCHours();
+  return (h >= 9 && h < 12) || (h >= 14 && h < 18);
+}
+
 type PiOpts = {
   scenario?: string; model?: string; system?: string;
   files?: string[]; tools?: string[]; timeoutMs?: number;
