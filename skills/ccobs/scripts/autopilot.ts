@@ -14,7 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { type RepoCfg, type Spec, freshTree, gate, git, hashFiles, passingTests, removeTree, riskyText, runAcceptance, sh, unknownArg, validateSpec } from "./autopilot-gate.ts";
 import { type RoleChain, cheapJson, runAgent } from "./autopilot-route.ts";
 import { OBS_DIR } from "./rules-digest.ts";
-import { type Decision, askDecision, checkEvidence, closeTodo, expireDecisions, foundAt, openDb, resolveRepo, touchedSince } from "./todo.ts";
+import { type Decision, askDecision, checkEvidence, closeTodo, expireDecisions, foundAt, openDb, resolveRepo, todoOff, touchedSince } from "./todo.ts";
 
 const ROOT = join(OBS_DIR, "autopilot");
 const CARDS = resolve(import.meta.dir, "../references/autopilot-cards");
@@ -413,6 +413,7 @@ async function checkRepos(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (todoOff()) return void console.log("autopilot: paused (todo.off)");
   mkdirSync(ROOT, { recursive: true });
   if (flag("--check-repos")) return checkRepos();
   if (!dry) {

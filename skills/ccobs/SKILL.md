@@ -46,6 +46,8 @@ Detail for all three: [pipelines.md](references/pipelines.md).
 - **Autopilot** — `scripts/autopilot.ts` runs nightly, lands open items on each
   repo's integration branch and deploys to test. Never production or a Desktop
   release. User decisions: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.
+- **Pause** — while `~/.claude/observability/todo.off` exists, the hooks, distill,
+  todo-review and autopilot skip the ledger. Delete the file to resume.
 
 ## Read on demand
 

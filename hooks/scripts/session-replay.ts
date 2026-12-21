@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 
 import { MAX_PROJECT_RULES, topRules } from "../../skills/ccobs/scripts/rules-digest.ts";
-import { TODO_CAP, countOpen, flat, gitRoot, openDb, openTodos } from "../../skills/ccobs/scripts/todo.ts";
+import { TODO_CAP, countOpen, flat, gitRoot, openDb, openTodos, todoOff } from "../../skills/ccobs/scripts/todo.ts";
 
 const MAX_ENTRIES = 5;
 const MAX_GLOBAL_RULES = 6;
@@ -82,7 +82,7 @@ function run(): void {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return;
   const cwd = String(payload.cwd || ".");
   // A dispatched agent keeps to its task card: no triage duty, no backlog to wander into.
-  if (!process.env.DEVKIT_DELEGATED) {
+  if (!process.env.DEVKIT_DELEGATED && !todoOff()) {
     print(`<todo-convention>${TODO_CONVENTION}</todo-convention>`);
     printTodos(cwd);
   }

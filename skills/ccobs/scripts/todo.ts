@@ -297,6 +297,10 @@ export function rememberRoot(db: Database, cwd: string): void {
 /** Autopilot worktrees live under a directory with this name; findings there go in the receipt, not the ledger. */
 export const AUTOPILOT_DIR = "/.autopilot/";
 
+/** Pause switch: while this file exists, no hook, distill, review or autopilot touches the ledger. */
+export const TODO_OFF = join(OBS_DIR, "todo.off");
+export const todoOff = () => existsSync(TODO_OFF);
+
 export const isTempProject = (p: string | null | undefined) => !!p && /^(\/private)?\/(tmp|var\/folders)(\/|$)/.test(p);
 
 export function projectFor(db: Database, cwd: string | null): string | null {

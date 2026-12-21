@@ -17,7 +17,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READ_ONLY_TOOLS, extractJson, llmConfigHint, piCall, resolveModel } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
-import { AUTOPILOT_DIR, closeTodo, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
+import { AUTOPILOT_DIR, closeTodo, todoOff, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
 import { isTaskCard } from "../../../hooks/scripts/task-card.ts";
 
 const DB_PATH = join(OBS_DIR, "obs.db");
@@ -229,7 +229,7 @@ for (const s of pending) {
       j.conclusion ? String(j.conclusion).slice(0, 200) : null,
       JSON.stringify(Array.isArray(j.files) ? j.files.slice(0, 6).map(String) : []),
     );
-    applyTodos(s, j);
+    if (!todoOff()) applyTodos(s, j);
     ok++;
   } catch (e) {
     failed++; // left undistilled; retried next run

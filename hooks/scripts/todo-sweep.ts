@@ -14,14 +14,14 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { SWEEP_ROUNDS, flat, openDb, readSweep, sessionOpen, writeSweep } from "../../skills/ccobs/scripts/todo.ts";
+import { SWEEP_ROUNDS, flat, openDb, readSweep, sessionOpen, todoOff, writeSweep } from "../../skills/ccobs/scripts/todo.ts";
 
 const CLI = resolve(import.meta.dir, "../../skills/ccobs/scripts/todo.ts");
 
 function run(): void {
   const p = JSON.parse(readFileSync(0, "utf8")) as { session_id?: string; stop_hook_active?: boolean };
   const sid = String(p.session_id ?? "");
-  if (!sid || process.env.DEVKIT_DELEGATED) return;
+  if (!sid || process.env.DEVKIT_DELEGATED || todoOff()) return;
   const db = openDb();
   const s = readSweep(sid);
   if (!p.stop_hook_active) s.round = 0; // the model stopped by itself: a new chain

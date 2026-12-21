@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import { extractJson, piCall } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
 import { publishReport } from "./todo-report.ts";
-import { TODO_CAP, closeTodo, foundAt, isRelated, mergeTodos, openDb, recentRepos, touchedSince } from "./todo.ts";
+import { TODO_CAP, closeTodo, foundAt, isRelated, mergeTodos, openDb, recentRepos, todoOff, touchedSince } from "./todo.ts";
 
 const STAMP = join(OBS_DIR, "todo-review.stamp");
 const REOPEN = `bun "${resolve(import.meta.dir, "todo.ts")}" reopen <id>`;
@@ -31,6 +31,7 @@ const REVIEW_HOUR = 9;
 const STALE_DAYS = 30;
 const JSON_ONLY = "You return one JSON object and nothing else. No prose, no code fences.";
 
+if (todoOff()) process.exit(0);
 const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
 const today = new Date().toLocaleDateString("sv"); // local YYYY-MM-DD
