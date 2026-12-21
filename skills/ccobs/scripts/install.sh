@@ -38,7 +38,18 @@ else
 fi
 
 # launchd's PATH lacks herdr, claude and lark-cli; ~/.zshenv does not add them on this machine.
-JOB_PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+# lark-cli runs on `#!/usr/bin/env node`. fnm puts node in a per-shell dir that disappears,
+# so use fnm's default alias when it exists.
+NODE_DIR=""
+FNM_DEFAULT="${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin"
+if [ -x "$FNM_DEFAULT/node" ]; then
+  NODE_DIR="$FNM_DEFAULT"
+elif command -v node >/dev/null 2>&1 && [[ "$(command -v node)" != *fnm_multishells* ]]; then
+  NODE_DIR="$(dirname "$(command -v node)")"
+else
+  echo "ccobs: 警告 — 没找到固定路径的 node，lark-cli 推送会失败"
+fi
+JOB_PATH="${NODE_DIR:+$NODE_DIR:}$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
