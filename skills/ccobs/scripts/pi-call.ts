@@ -212,17 +212,3 @@ if (import.meta.main) {
   });
   console.log(`[${Date.now() - t0}ms] [${scenario}=${resolveModel(scenario) ?? "未配置"}] ${answer ?? "(null)"}`);
 }
-
-/** Grouping and summaries: the "todo" scenario in llm.json, sonnet if that returns nothing. */
-export async function cheapJson(prompt: string): Promise<any | null> {
-  const system = "You return one JSON object and nothing else. No prose, no code fences.";
-  try {
-    const a = await piCall(prompt, { scenario: "todo", system, timeoutMs: 300_000 });
-    if (a) return extractJson(a);
-  } catch {}
-  try {
-    const p = Bun.spawn(["claude", "-p", "--model", "sonnet", `${system}\n\n${prompt}`], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: 300_000, killSignal: "SIGKILL", cwd: process.env.HOME });
-    const text = await new Response(p.stdout).text();
-    return (await p.exited) === 0 ? extractJson(text) : null;
-  } catch { return null; }
-}

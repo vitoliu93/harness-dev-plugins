@@ -32,25 +32,17 @@ and run `scripts/ingest.ts`; skip if missing.
 
 ## Pipelines
 
-Detail for all three: [pipelines.md](references/pipelines.md).
+Detail: [pipelines.md](references/pipelines.md).
 
 - **Rules digest** — `scripts/rollup.ts` folds distilled rule candidates into
   one markdown digest per project under `rules/`; the SessionStart hook reads
   them with zero model calls. Preview with `--dry-run`. It rides the hourly
   launchd job, never the Stop hook.
-- **Todo ledger** — `scripts/todo.ts` keeps problems found but not handled.
-  A session parks an item with `add` (known repo, live anchor: IK id, commit,
-  or a repo file); the todo-sweep Stop hook hands it back to be fixed before
-  the session ends. `keep <id> --why` moves what only the user can clear to
-  the decision queue: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.
-  `reopen <id>` undoes a wrong close.
-- **Pause** — while `~/.claude/observability/todo.off` exists, the hooks, distill,
-  and todo-review skip the ledger. Delete the file to resume.
 
 ## Read on demand
 
 - [data-model.md](references/data-model.md) — source/model, eleven adapters
 - [operations.md](references/operations.md) — install, ingest flags, layout
-- [pipelines.md](references/pipelines.md) — rules digest, todo ledger
+- [pipelines.md](references/pipelines.md) — rules digest
 - [queries.md](references/queries.md) — views, Cursor SQL
 - [data-quality.md](references/data-quality.md) — filters, new source, wiring

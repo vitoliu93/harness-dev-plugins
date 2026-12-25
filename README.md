@@ -12,12 +12,10 @@ when the agent says it finished, and lets one agent dispatch and watch others.
 
 You tell the agent the same rule ten times. dev-kit keeps it after the first:
 
-1. When the agent learns a rule from you, it writes one line,
-   `[LEARN] <type>: <rule>`. A Stop hook saves the line to `.claude/LEARNED.md`.
-2. An hourly job (`ccobs`) reads your local agent sessions (Claude Code, Codex,
+1. An hourly job (`ccobs`) reads your local agent sessions (Claude Code, Codex,
    Cursor and others), extracts the rules, and
    merges the same rule into one line with a count.
-3. At the next session start, a hook puts the rules for this project into
+2. At the next session start, a hook puts the rules for this project into
    context. This needs no model call.
 
 ### 2. It checks the evidence, not the report
@@ -72,7 +70,7 @@ git clone https://github.com/vitoliu93/harness-dev-plugins.git
 bash harness-dev-plugins/skills/ccobs/scripts/install.sh
 ```
 
-Without the hourly job, the session-start hook still replays the last five lines of `LEARNED.md`.
+Without the hourly job, no rules are extracted and the session-start hook prints nothing.
 
 ## All skills
 
@@ -97,14 +95,12 @@ plugin, not here.
 
 `hooks/hooks.json` registers:
 
-- SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention)
+- SessionStart: `session-replay.ts` (the rules for this project)
 - PreToolUse: `worktree-guard.sh`, `skill-style-guard.sh`, `skill-path-fallback.sh`
 - PostToolUse: `security-warning-relay.ts`
-- Stop: `learn-capture.ts`, `obs-enqueue.ts`, `todo-sweep.ts`
+- Stop: `obs-enqueue.ts`
 
-A hook that only adds text to the context stays only while
-`bun hooks/scripts/inject-evidence.ts` shows that sessions follow it. Restart
-the session after you change a hook.
+Restart the session after you change a hook.
 
 ## Optional Mod: `mods/jev`
 
@@ -170,10 +166,6 @@ path exposed by Codex. Codex-only invocation settings live in
 ledgers default under `$HOME/.claude/observability/` — override with `CCOBS_DIR`.
 Handoff files use `HANDOFF_DIR` (default `${TMPDIR:-/tmp}`). External docs use
 `EXTERNAL_DOCS_DIR`.
-
-Machine-local settings stay out of the repo, in the observability dir:
-`repo-roots.txt` (one workspace root per line; the todo ledger finds repos
-one level below each root; `TODO_REPO_ROOTS` overrides it; default `~/codebase`).
 
 ## License
 

@@ -24,8 +24,7 @@ not authorize later headless launches.
 herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label '<label>' --no-focus --env DEVKIT_DELEGATED=1
 ```
 
-`DEVKIT_DELEGATED=1` tells dev-kit hooks the agent was dispatched, so the
-user-facing injections (todo triage) skip it. Keep it.
+`DEVKIT_DELEGATED=1` marks the agent as dispatched.
 
 The agent must live in the caller's workspace. `HERDR_WORKSPACE_ID` (also injected
 at session start as `<herdr-context>`) names it; never create or pick another

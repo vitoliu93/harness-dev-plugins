@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,15 +64,16 @@ function tmp(): string {
   return mkdtempSync(join(tmpdir(), "hooks-test-"));
 }
 
-test("session-replay: a dispatched agent gets no [LEARN] or todo convention", async () => {
-  const d = mkdtempSync(join(tmpdir(), "replay-"));
+test("session-replay: prints this project's rules at startup, nothing after a compaction", async () => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), "replay-")));
   try {
-    const env = { CCOBS_DIR: d, DEVKIT_DELEGATED: "" };
-    const mine = await run("session-replay.ts", { cwd: d, source: "startup" }, env);
-    expect(mine).toContain("<learn-convention>");
-    const theirs = await run("session-replay.ts", { cwd: d, source: "startup" }, { ...env, DEVKIT_DELEGATED: "1" });
-    expect(theirs).not.toContain("<learn-convention>");
-    expect(theirs).not.toContain("<todo-convention>");
+    mkdirSync(join(d, "rules"));
+    writeFileSync(join(d, "rules", d.replace(/[/.]/g, "-") + ".md"), "- 改动必须基于 dev 分支而非 main ×3 (最近 2026-09-01)\n");
+    const env = { CCOBS_DIR: d, HERDR_WORKSPACE_ID: "" };
+    const out = await run("session-replay.ts", { cwd: d, source: "startup" }, env);
+    expect(out).toContain("<rolled-up-rules>");
+    expect(out).toContain("改动必须基于 dev 分支而非 main ×3");
+    expect(await run("session-replay.ts", { cwd: d, source: "compact" }, env)).toBe("");
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
@@ -93,25 +94,6 @@ test("security-relay", async () => {
   ).toBe(""); // fired on a non-Agent tool
 }, TIMEOUT);
 
-test("learn-capture only captures a [LEARN] that starts its line", async () => {
-  const d = tmp();
-  try {
-    const tp = join(d, "t.jsonl");
-    const text =
-      "说明一下：`[LEARN] x: 这是在讨论约定，不该被抓` 这个通道保持原样。\n" +
-      "- [LEARN] project: 行首的才算\n" +
-      "[LEARN] feedback: 顶格的也算";
-    writeFileSync(tp, JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }) + "\n");
-    await run("learn-capture.ts", { transcript_path: tp, cwd: d, session_id: "abcdef12-0000" });
-    const got = readFileSync(join(d, ".claude", "LEARNED.md"), "utf-8");
-    expect(got).toContain("[project] 行首的才算");
-    expect(got).toContain("[feedback] 顶格的也算");
-    expect(got).not.toContain("讨论约定");
-  } finally {
-    rmSync(d, { recursive: true, force: true });
-  }
-}, TIMEOUT);
-
 test("skill-path-fallback: deny bare placeholder, allow single-quoted and quoted-heredoc bodies", async () => {
   const run = (command: string) =>
     spawnHook(["bash", join(HERE, "skill-path-fallback.sh")], JSON.stringify({ tool_input: { command } }));
@@ -125,44 +107,3 @@ test("skill-path-fallback: deny bare placeholder, allow single-quoted and quoted
   expect(await denied(`cat <<"X" > f\n${P}\nX\necho ok`)).toBe(false);
   expect(await denied(`cat <<-\\X\n\t${P}\n\tX\nbun ${P}/y.ts`)).toBe(true); // body stripped, line after it still checked
 }, TIMEOUT);
-
-test("todo-sweep: hands back this session's parked items, 5 rounds a chain, 5 times an item, keep only after a hand-back", async () => {
-  const d = tmp();
-  try {
-    const repo = join(d, "roots", "demo");
-    mkdirSync(repo, { recursive: true });
-    writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
-    Bun.spawnSync(["sh", "-c", "git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm init"], { cwd: repo });
-    const env = { CCOBS_DIR: join(d, "obs"), TODO_REPO_ROOTS: join(d, "roots"), CLAUDE_CODE_SESSION_ID: "s1", DEVKIT_DELEGATED: "" };
-    mkdirSync(env.CCOBS_DIR);
-    const cli = (...a: string[]) => spawnHook(["bun", join(HERE, "../../skills/ccobs/scripts/todo.ts"), ...a], "", env);
-    const add = async (title: string) => /added (t-\w+)/.exec((await cli("add", "--title", title, "--repo", "demo", "--evidence", "a.ts:1")).stdout)![1];
-    const stop = (session_id: string, stop_hook_active = false, extra = {}) => run("todo-sweep.ts", { session_id, stop_hook_active }, { ...env, ...extra });
-
-    expect(await stop("s1")).toBe("");
-    const a = await add("a 的值不对");
-    expect(await stop("other")).toBe("");
-    expect(await stop("s1", false, { DEVKIT_DELEGATED: "1" })).toBe("");
-    expect((await cli("keep", a, "--why", "要用户定")).code).toBe(1); // not handed back yet
-    expect((await cli("dismiss", a)).code).toBe(1); // its own item leaves by a fix or keep
-    expect((await cli("close", a)).code).toBe(1);
-    const first = JSON.parse(await stop("s1"));
-    expect(first.decision).toBe("block");
-    expect(first.reason).toContain("round 1 of 5");
-    expect(first.reason).toContain(a);
-    expect((await cli("keep", a, "--why", "读了 a.ts，改值要用户定口径")).stdout).toContain("kept");
-    expect(await stop("s1", true)).toBe("");
-
-    const b = await add("b 一直修不掉");
-    for (let i = 1; i <= 5; i++) expect(JSON.parse(await stop("s1", i > 1)).reason).toContain(`round ${i} of 5`);
-    expect(await stop("s1", true)).toBe(""); // chain used up: released
-    expect(await stop("s1")).toBe(""); // and never listed again
-    expect((await cli("list")).stdout).toContain(b); // still in the ledger
-
-    const c = await add("c 每次都是新的一串");
-    for (let i = 0; i < 5; i++) expect(JSON.parse(await stop("s1")).reason).toContain(c);
-    expect(await stop("s1")).toBe("");
-  } finally {
-    rmSync(d, { recursive: true, force: true });
-  }
-}, 60_000);
