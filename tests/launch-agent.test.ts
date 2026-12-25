@@ -31,7 +31,7 @@ esac
     expect(readFileSync(join(dir, "runs", "hydrogen", "out.jsonl"), "utf8")).toBe("old run\n");
     const create = workspace ? "tab create --workspace workspace-1" : "tab create";
     expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
-      `${create} --cwd ${dir} --label probe --no-focus --env DEVKIT_DELEGATED=1`,
+      `${create} --cwd ${dir} --label probe --no-focus`,
       "agent start hydrogen --kind agy --pane p1 -- --model gemini-4-hydrogen-medium",
       "agent get hydrogen",
       "agent get hydrogen",
@@ -104,7 +104,6 @@ test("without Herdr, a claude kind runs headless with no agents.json", async () 
     expect(readFileSync(join(dir, "args"), "utf8").trim().split("\n")).toEqual(["-p", "--output-format", "stream-json", "--verbose", "--model", "haiku"]);
     expect(readFileSync(join(dir, "stdin"), "utf8")).toBe("write the result\n");
     const env = readFileSync(join(dir, "env"), "utf8");
-    expect(env).toContain("DEVKIT_DELEGATED=1");
     expect(env).toContain("FOO=bar");
   } finally {
     rmSync(dir, { force: true, recursive: true });

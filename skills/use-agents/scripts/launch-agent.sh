@@ -74,7 +74,7 @@ if [ "$transport" = headless ]; then
     cursor) cmd=("$cli" -p --output-format stream-json --trust "$@" "$prompt") ;;
     agy) cmd=("$cli" --output-format stream-json "$@" -p "$prompt") ;;
   esac
-  envs=(DEVKIT_DELEGATED=1); while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done <<< "${LAUNCH_AGENT_ENV:-}"
+  envs=(); while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done <<< "${LAUNCH_AGENT_ENV:-}"
   mkdir -p "$run_dir" 2>/dev/null || { echo "cannot create run dir $run_dir; set USE_AGENTS_RUN_DIR to a writable dir (the sentinel needs the same value)" >&2; exit 1; }
   # A new session, so the agent outlives the caller's shell and one kill of the group stops it.
   # The child keeps no caller fd, or a caller pipe stays open for the whole run.
@@ -94,7 +94,7 @@ import subprocess
 with open(stdin, "rb") as i, open(d + "/out.jsonl", "wb") as o, open(d + "/err.log", "wb") as e:
     rc = subprocess.Popen(argv, stdin=i, stdout=o, stderr=e).wait()
 open(d + "/exit.tmp", "w").write(str(rc)); os.replace(d + "/exit.tmp", d + "/exit")
-' "$run_dir" "$stdin" env "${envs[@]}" "${cmd[@]}")
+' "$run_dir" "$stdin" env ${envs[@]+"${envs[@]}"} "${cmd[@]}")
   [[ $pid =~ ^[0-9]+$ ]] || { echo "headless launch failed: no process id from the starter (run dir $run_dir)" >&2; exit 1; }
   printf '%s\n' "$pid" > "$run_dir/pid"
   printf '%s\n' "$PWD" > "$run_dir/cwd"
@@ -117,10 +117,9 @@ print(json.dumps(o, separators=(",", ":")))' "$name" "$pid" "$run_dir" "$status"
 fi
 
 ws=(); [ -n "${HERDR_WORKSPACE_ID:-}" ] && ws=(--workspace "$HERDR_WORKSPACE_ID")
-# DEVKIT_DELEGATED marks the agent as dispatched: dev-kit hooks meant for the user stay out of its context.
 # LAUNCH_AGENT_ENV: more KEY=VALUE lines for the agent's process, one per line. A tab does not inherit the caller's environment.
 more=(); while IFS= read -r kv; do [ -n "$kv" ] && more+=(--env "$kv"); done <<< "${LAUNCH_AGENT_ENV:-}"
-tab_json=$(herdr tab create ${ws[@]+"${ws[@]}"} --cwd "$PWD" --label "$label" --no-focus --env DEVKIT_DELEGATED=1 ${more[@]+"${more[@]}"})
+tab_json=$(herdr tab create ${ws[@]+"${ws[@]}"} --cwd "$PWD" --label "$label" --no-focus ${more[@]+"${more[@]}"})
 pane=$(printf '%s' "$tab_json" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])')
 tab=$(printf '%s' "$tab_json" | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["tab"]["tab_id"])')
 sleep 3   # start in the same second as tab create can register nothing (herdr.md)

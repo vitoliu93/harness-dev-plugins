@@ -22,8 +22,7 @@ the caller's shell ends. The prompt file goes to the CLI as shown:
 plain kind needs no `agents.json`. A prompt passed as an argument starts with a
 newline, so a card that opens with `---` is not read as a flag.
 
-The agent gets the caller's environment, plus `DEVKIT_DELEGATED=1` and the
-`LAUNCH_AGENT_ENV` lines. A Herdr tab does not get the caller's environment.
+The agent gets the caller's environment, plus the `LAUNCH_AGENT_ENV` lines. A Herdr tab does not get the caller's environment.
 
 The script waits `LAUNCH_AGENT_SETTLE` seconds (default 3). When the CLI
 exits with an error in that time, the script exits 2 and shows the log tail.

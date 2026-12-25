@@ -21,10 +21,8 @@ not authorize later headless launches.
 ## One agent, one tab
 
 ```bash
-herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label '<label>' --no-focus --env DEVKIT_DELEGATED=1
+herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label '<label>' --no-focus
 ```
-
-`DEVKIT_DELEGATED=1` marks the agent as dispatched.
 
 The agent must live in the caller's workspace. `HERDR_WORKSPACE_ID` (also injected
 at session start as `<herdr-context>`) names it; never create or pick another
