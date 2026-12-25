@@ -109,7 +109,7 @@ SKILL.md body >700 tokens → move detail to `references/`.
 
 ## 7. Call sites
 
-Read [call-site.md](../call-site.md). Orphan/⚠ → wire or exempt (monthly hygiene: context-audit).
+Read [call-site.md](../call-site.md). Orphan/⚠ → wire or exempt.
 
 ## 8. Cross-refs
 

@@ -38,8 +38,7 @@ When all workers wait on people, it sends nothing.
 a separate agent and waits for its result file. With
 [Herdr](https://herdr.dev) installed, each agent gets its
 own tab that you can watch and take over. Without Herdr, the agent runs
-headless in the background. `orchestrate` and `ceo-mode` build teams on top of
-it.
+headless in the background. `orchestrate` builds teams on top of it.
 
 ## Install
 
@@ -58,7 +57,7 @@ codex plugin add dev-kit@vito-agents
 ```
 
 Restart the session. Skills load as `dev-kit:<skill>`, for example
-`/dev-kit:advanced-plan` (Claude Code) or `$dev-kit:advanced-plan` (Codex).
+`/dev-kit:orchestrate` (Claude Code) or `$dev-kit:orchestrate` (Codex).
 
 Requirements: [Bun](https://bun.sh), git, jq and python3. Without jq, the
 PreToolUse guards turn off. Optional: [Herdr](https://herdr.dev) for agent tabs.
@@ -79,19 +78,15 @@ Without the hourly job, the session-start hook still replays the last five lines
 
 | Skill | What it does |
 |---|---|
-| advanced-plan | Write and track an acceptance-bearing dev plan as a mini-project. |
 | debrief | Archive plan artifacts, distill the session into ccobs, then improve, merge, or retire skills before adding a candidate. |
 | use-agents | Start an independent agent and find its local route or definition. |
 | grill-me | Round-by-round interview across a design tree until every branch is settled. |
 | use-html | One HTML page of diagrams and charts that makes a concept, repo, flow, document, retro, or report quick to grasp. |
-| context-audit | Audit always-loaded context or project docs; adopt placement rules. |
 | ccobs | Build or query the agent observability ledger obs.db. |
 | orchestrate | Compose agent roles and coordinate their work through completion. |
 | skill-forge | Create or improve skills, or check the whole fleet, through deterministic and semantic style (`style_review.ts`), budget, routing, and trigger gates. |
-| ceo-mode | Hold the CEO seat: keep the goal, hand work to agents, report the outcome. |
 | chief-of-staff | Supervise running coding agents, verify primary evidence, and clear external blockers (`/chief-of-staff`). |
 | in-your-own-words | Research the request, restate it in your own words, and wait for the user's go before acting (`/in-your-own-words`). |
-| self-profile | Profile the user from their own session history as one chart-first HTML page. |
 | session-lens | Open a live local page that shows one session as a Trajectory ledger and a Statistics table. |
 | spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
 
@@ -159,7 +154,7 @@ Manual: `mods/fleet/README.md`.
 ```
 .claude-plugin/   # plugin.json + marketplace.json
 .codex-plugin/    # Codex plugin.json
-skills/           # 15 active skills
+skills/           # 11 active skills
 hooks/            # shared hook registration + scripts
 mods/jev/         # optional Claude-only Mod (marketplace entry `dev-kit-jev`)
 mods/fleet/       # optional Claude-only Mod (marketplace entry `dev-kit-fleet`)

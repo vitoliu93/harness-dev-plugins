@@ -9,19 +9,15 @@ const skills = skillsFrom(await scanSkills(process.env.HOME!, process.cwd()), [k
 type Case = { name: string; prompt: string; recent?: { role: string; text: string }[]; want: string[]; ok?: string[]; known?: string };
 const cases: Case[] = [
   // A. one direct hit per dev-kit skill
-  { name: "advanced-plan", prompt: "立项：给编辑器加多光标支持，写一份带验收标准的开发计划", want: ["advanced-plan"] },
   { name: "grill-me", prompt: "方向还不清楚，盘问我，把设计树每个分支问清楚再动手", want: ["grill-me"] },
   { name: "ccobs", prompt: "把最近的会话 ingest 进 obs.db，然后给我看用量统计", want: ["ccobs"] },
-  { name: "orchestrate", prompt: "这个任务需要调研、开发、审核几个角色一起干，帮我组队推进到完成", want: ["orchestrate"], ok: ["use-agents", "ceo-mode"] },
+  { name: "orchestrate", prompt: "这个任务需要调研、开发、审核几个角色一起干，帮我组队推进到完成", want: ["orchestrate"], ok: ["use-agents"] },
   { name: "fleet-check", prompt: "给整个技能集做一次健康检查：风格、重叠、过期、触发评测都跑一遍", want: ["skill-forge"] },
   { name: "use-html", prompt: "用一页 HTML 帮我看懂这个仓库的模块怎么互相调用", want: ["use-html"] },
   { name: "use-agents", prompt: "起一个独立的 opus agent 去跑测试，给我启动命令，顺便告诉我它的定义文件在哪", want: ["use-agents"], ok: ["orchestrate", "herdr"] },
-  { name: "context-audit", prompt: "审一下 CLAUDE.md 和常驻上下文，把不该常驻的内容挪走", want: ["context-audit"] },
   { name: "skill-forge", prompt: "新建一个技能，把'查 TLS 日志'这套流程沉淀成 skill，过风格和触发评测", want: ["skill-forge"], ok: ["plugin-dev:skill-development"] },
-  { name: "ceo-mode", prompt: "你当 CEO，我给你全权，所有动手的事都派给 agent，你只做决定和汇报", want: ["ceo-mode"], ok: ["orchestrate"] },
   { name: "debrief", prompt: "收盘：把这次的计划归档，沉淀进 ccobs，顺便改掉那条被证明错了的规则", want: ["debrief"], ok: ["ccobs"] },
   // B. only the context says which skill
-  { name: "ctx-continue-plan", prompt: "继续", recent: [{ role: "user", text: "先立项，写一份带验收的开发计划再动手" }, { role: "assistant", text: "好，我先列出里程碑和每步的验收命令。" }], want: ["advanced-plan"] },
   { name: "ctx-approve-grill", prompt: "好，就这么办", recent: [{ role: "user", text: "这个需求我自己也没想清楚" }, { role: "assistant", text: "建议先盘问一轮，把设计树的每个分支问清楚再开工。" }], want: ["grill-me"] },
   { name: "ctx-switch-off", prompt: "算了，不组队了，直接告诉我 git rebase -i 怎么用", recent: [{ role: "user", text: "这个任务要调研、开发、审核几个角色一起推进" }], want: [] },
   // C. hard negatives: share a word with a dev-kit skill, but are not its job
@@ -36,8 +32,8 @@ const cases: Case[] = [
   { name: "hneg-takeover-word", prompt: "公司被收购（take over）后期权怎么算", want: [] },
   { name: "hneg-translate", prompt: "把 hello world 翻译成中文", want: [] },
   // D. more than one dev-kit skill at once
-  { name: "multi-grill-plan", prompt: "先盘问我把方向问清楚，然后立项写一份带验收的计划", want: ["grill-me", "advanced-plan"] },
-  { name: "parallel-fix", prompt: "那几张单并行 agents 修完，用 opus 审，不走 PR", want: ["orchestrate"], ok: ["use-agents", "ceo-mode"] },
+  { name: "multi-grill-plan", prompt: "先盘问我把方向问清楚，然后立项写一份带验收的计划", want: ["grill-me"] },
+  { name: "parallel-fix", prompt: "那几张单并行 agents 修完，用 opus 审，不走 PR", want: ["orchestrate"], ok: ["use-agents"] },
   { name: "multi-agents-orchestrate", prompt: "起两个独立 agent 并行跑，一个调研一个写测试，你来分工协调收口", want: ["orchestrate"], ok: ["use-agents"] },
 ];
 const t0 = performance.now(); let hits = 0, wants = 0, fps = 0; const rows: any[] = []; let low = 1, high = 0;

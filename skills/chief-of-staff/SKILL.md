@@ -98,5 +98,5 @@ watch or steer. If the work needs more agents and you launch them, load
 
 ## Boundary
 
-`ceo-mode` delegates inside the repo; `orchestrate` runs parallel roles. This
-skill supervises an agent someone else started.
+`orchestrate` runs parallel roles. This skill supervises an agent someone else
+started.
