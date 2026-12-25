@@ -53,7 +53,8 @@ subagent you pick yourself: each listed agent already has its tools and MCP.
 - Wait with `scripts/wait-result.sh` for an agent that is not in a fleet run,
   never a hand-written marker loop; without the mod, pass facts on each card.
 - A read-only preflight proves any state a card relies on.
-- The host runs each completion check and the final integrated check.- An action that a permission prompt, hook or classifier blocked goes back to
+- The host runs each completion check and the final integrated check.
+- An action that a permission prompt, hook or classifier blocked goes back to
   the user with the block's own text. Do not retry it through a new agent, and
   write "the user approved" on a card only when the user said so.
 
