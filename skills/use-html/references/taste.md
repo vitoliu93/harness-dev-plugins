@@ -88,6 +88,7 @@ mermaid.initialize({
 ## Content
 
 - The title is the key message as one sentence. One line is best; two lines at most. No subtitle.
+- Research pages show facts, not conclusions: a neutral title, no ranking, advice or verdict. Give every number its context in full sentences: who paid whom, for what, when, how it was counted, and a source link. On these pages this rule overrides the key-message title and the ban on source and date lines.
 - Big-number cards only on research and dashboard pages. Each number appears once on the page.
 - Put units in axis names or next to the number. No separate unit line.
 - Charts may react to the user: tooltips on hover, click to show more. No other motion: no entrance effects, no hover effects on cards, chart animation off.

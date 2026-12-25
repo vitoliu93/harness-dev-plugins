@@ -18,7 +18,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READ_ONLY_TOOLS, deepseekPeak, extractJson, llmConfigHint, piCall, resolveModel } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
-import { AUTOPILOT_DIR, closeTodo, todoOff, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
+import { closeTodo, todoOff, fileTodo, flat, isTempProject, knownRepos, migrateTodos, openTodos, projectFor } from "./todo.ts";
 import { isTaskCard } from "../../../hooks/scripts/task-card.ts";
 
 const DB_PATH = join(OBS_DIR, "obs.db");
@@ -127,7 +127,7 @@ function applyTodos(s: { session_id: string; cwd: string | null }, j: any): void
     const evidence = flat(r?.evidence ? String(r.evidence) : undefined, 120);
     if (evidence && open.has(String(r.id))) closeTodo(db, String(r.id), "done", `auto:${s.session_id}:${evidence}`);
   }
-  if (isTempProject(project) || s.cwd?.includes(AUTOPILOT_DIR)) return;
+  if (isTempProject(project)) return;
   for (const t of (Array.isArray(j.todo_candidates) ? j.todo_candidates : []).slice(0, 5)) {
     if (t?.title) fileTodo(db, { title: String(t.title), why: t.why ? String(t.why) : undefined, evidence: t.evidence ? String(t.evidence) : undefined, project, repoName: t.repo ? String(t.repo) : null, source: "distill", session: s.session_id });
   }

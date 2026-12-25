@@ -11,7 +11,6 @@
 //   bun todo.ts close <id> [--by <commit/issue/说明>]
 //   bun todo.ts dismiss <id>
 //   bun todo.ts keep <id> --why "<查了什么；卡在哪>"   # after the sweep handed it back: only the user can clear it
-//   bun todo.ts claim <id>           # this session is working it; autopilot skips it for 3 days
 //   bun todo.ts reopen <id>          # undo an automatic close
 //   bun todo.ts check                # open items whose named files were committed to since they were found
 //   bun todo.ts decisions            # items waiting for the user's call
@@ -294,10 +293,7 @@ export function rememberRoot(db: Database, cwd: string): void {
 
 /** Ledger key for a session's cwd: the main checkout, even after the worktree was removed. */
 /** Scratch dirs (/tmp, /private/tmp, /var/folders): nobody comes back to fix what was found there, so distill files nothing. */
-/** Autopilot worktrees live under a directory with this name; findings there go in the receipt, not the ledger. */
-export const AUTOPILOT_DIR = "/.autopilot/";
-
-/** Pause switch: while this file exists, no hook, distill, review or autopilot touches the ledger. */
+/** Pause switch: while this file exists, no hook, distill or review touches the ledger. */
 export const TODO_OFF = join(OBS_DIR, "todo.off");
 export const todoOff = () => existsSync(TODO_OFF);
 
@@ -365,7 +361,6 @@ if (import.meta.main) {
   if (cmd === "add") {
     const title = opt("--title");
     if (!title) { console.error("todo add: --title is required"); process.exit(1); }
-    if (process.cwd().includes(AUTOPILOT_DIR)) { console.error("todo add: autopilot agents put findings in the result file"); process.exit(1); }
     const project = opt("--project") ?? gitRoot(process.cwd());
     const filed = fileTodo(db, { title, why: opt("--why"), evidence: opt("--evidence"), project, repoName: opt("--repo"), source: "inline", session: opt("--session") ?? process.env.CLAUDE_CODE_SESSION_ID ?? null });
     if ("rejected" in filed) {
@@ -408,10 +403,6 @@ if (import.meta.main) {
       process.exit(1);
     }
     console.log(keepTodo(db, rest[0], why) ? `todo: kept ${rest[0]} for the user's call` : `todo: ${rest[0]} not open`);
-  } else if (cmd === "claim" && rest[0]) {
-    // A session working an item marks it so the nightly autopilot skips it; autopilot drops claims older than 3 days.
-    const ok = db.query(`UPDATE todos SET run_id = ? WHERE id = ? AND status = 'open'`).run(`session:${new Date().toISOString().slice(0, 10)}`, rest[0]).changes > 0;
-    console.log(ok ? `todo: claimed ${rest[0]}` : `todo: ${rest[0]} not open`);
   } else if (cmd === "reopen" && rest[0]) {
     console.log(reopenTodo(db, rest[0]) ? `todo: reopened ${rest[0]}` : `todo: ${rest[0]} already open or unknown`);
   } else {

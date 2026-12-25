@@ -1,10 +1,10 @@
-// Morning work report: what came up, why it matters, what got fixed, what is left, what needs a call.
-// Called from todo-review.ts. "解决了" only lists work with a receipt; other closes are shown as claims.
+// Morning work report: what came up, why it matters, what got closed, what is left, what needs a call.
+// Called from todo-review.ts.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { cheapJson } from "./autopilot-route.ts";
+import { cheapJson } from "./pi-call.ts";
 import { OBS_DIR } from "./rules-digest.ts";
 import { type Decision, listDecisions } from "./todo.ts";
 
@@ -14,11 +14,10 @@ const TREND_DAYS = 30;
 
 export type Theme = { title: string; background: string; impact: string; items: string[] };
 export type ReportData = {
-  date: string; run: any | null;
+  date: string;
   decisions: { id: string; title: string; repo: string | null; decision: Decision }[];
   waitingTotal: number;
   themes: Theme[];
-  solved: { title: string; kind: string; what: string; check: string; commit: string }[];
   claimed: { title: string; by: string }[];
   left: { title: string; repo: string; stuck: string; next: string; days: number }[];
   moved: { id: string; title: string; why: string }[];
@@ -30,20 +29,8 @@ export type ReportData = {
 const repoName = (p: string | null) => (p ?? "").split("/").pop() ?? "";
 const WHY_LABEL: Record<string, string> = { "no-repo": "没有仓名", "temp-evidence": "证据失效", "no-anchor": "证据没有锚点", "not-reproduced": "未复现", unverifiable: "验证不了", dismiss: "你选了不做", expired: "超过 14 天没裁定" };
 
-function latestRun(now: number): any | null {
-  const root = join(OBS_DIR, "autopilot");
-  if (!existsSync(root)) return null;
-  const latest = readdirSync(root).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop();
-  const f = latest && join(root, latest, "run.json");
-  if (!f || !existsSync(f)) return null;
-  const run = JSON.parse(readFileSync(f, "utf8"));
-  return now - Date.parse(run.started) < 1.5 * DAY ? run : null;
-}
-
 export async function gatherReport(db: Database, input: { top: { id: string; next: string }[] }, now = Date.now()): Promise<ReportData> {
   const since = new Date(now - DAY).toISOString();
-  const run = latestRun(now);
-  const titleOf = (id: string) => (db.query(`SELECT title FROM todos WHERE id = ?`).get(id) as { title: string } | null)?.title ?? id;
   const fresh = db.query(`SELECT id, title, why, repo, project FROM todos WHERE created_at >= ?`).all(since) as any[];
   const rejects = db.query(`SELECT reason, COUNT(*) n FROM todo_rejects WHERE at >= ? GROUP BY reason`).all(since) as { reason: string; n: number }[];
   const sessions = db.query(`SELECT o.summary, o.conclusion, o.outcome, s.cwd FROM observations o JOIN sessions s USING(session_id) WHERE s.kind = 'main' AND s.ended_at >= ? AND o.conclusion IS NOT NULL AND o.conclusion != '' ORDER BY s.ended_at DESC LIMIT 60`).all(since) as any[];
@@ -57,41 +44,26 @@ export async function gatherReport(db: Database, input: { top: { id: string; nex
   const themes: Theme[] = Array.isArray(j?.themes) ? j.themes.map((t: any) => ({ title: String(t.title ?? ""), background: String(t.background ?? ""), impact: String(t.impact ?? ""), items: Array.isArray(t.items) ? t.items.map(String) : [] }))
     : fresh.length ? [{ title: "新问题", background: "分组失败，按原样列出", impact: "", items: fresh.map((t) => t.title) }] : [];
 
-  const solved: ReportData["solved"] = [];
-  const stuck: ReportData["left"] = [];
-  for (const b of run?.bundles ?? []) {
-    for (const [id, state] of Object.entries(b.items as Record<string, string>)) {
-      if (state === "fixed") solved.push({ title: titleOf(id), kind: b.reviewer_degraded ? "修复（审查已降级）" : "修复", what: b.repo, check: (b.acceptance ?? []).find((a: any) => a.id === id)?.cmd ?? "", commit: `${b.commit?.slice(0, 10) ?? ""}${b.issue ? ` · ${b.issue}` : ""}` });
-      if (state === "investigated") {
-        const c = db.query(`SELECT closed_by FROM todos WHERE id = ?`).get(id) as { closed_by: string } | null;
-        solved.push({ title: titleOf(id), kind: "调查", what: c?.closed_by?.replace("autopilot:invest:", "") ?? "", check: "", commit: "" });
-      }
-    }
-  }
-  const claimed = (db.query(`SELECT title, closed_by FROM todos WHERE status = 'done' AND closed_at >= ? AND closed_by NOT LIKE 'autopilot:%'`).all(since) as any[]).map((r) => ({ title: r.title, by: String(r.closed_by).replace(/^evidence:/, "").replace(/^auto:[^:]*:/, "") }));
+  const claimed = (db.query(`SELECT title, closed_by FROM todos WHERE status = 'done' AND closed_at >= ?`).all(since) as any[]).map((r) => ({ title: r.title, by: String(r.closed_by).replace(/^evidence:/, "").replace(/^auto:[^:]*:/, "") }));
 
   const nextOf = new Map(input.top.map((t) => [t.id, t.next]));
   const open = db.query(`SELECT id, title, repo, project, created_at, decision FROM todos WHERE status = 'open' ORDER BY created_at`).all() as any[];
   const left = open.map((r) => {
     const d = r.decision ? JSON.parse(r.decision) as Decision : null;
-    return { title: r.title, repo: repoName(r.repo ?? r.project), stuck: d?.answer ? `已裁定：${d.answer}` : "排队", next: nextOf.get(r.id) ?? "等下一晚自动处理", days: Math.floor((now - Date.parse(r.created_at)) / DAY) };
+    return { title: r.title, repo: repoName(r.repo ?? r.project), stuck: d?.answer ? `已裁定：${d.answer}` : "排队", next: nextOf.get(r.id) ?? "", days: Math.floor((now - Date.parse(r.created_at)) / DAY) };
   });
-  for (const n of run?.notes ?? []) stuck.push({ title: "夜跑中断", repo: "", stuck: String(n), next: "看 run.json", days: 0 });
 
-  const movedRows = db.query(`SELECT id, title, closed_by FROM todos WHERE status = 'dismissed' AND closed_at >= ? AND (closed_by LIKE 'autopilot:%' OR closed_by LIKE 'decision:%' OR closed_by = 'manual')`).all(since) as any[];
+  const movedRows = db.query(`SELECT id, title, closed_by FROM todos WHERE status = 'dismissed' AND closed_at >= ? AND (closed_by LIKE 'decision:%' OR closed_by = 'manual')`).all(since) as any[];
   const moved = movedRows.map((r) => {
     const key = String(r.closed_by).split(":")[1] ?? "manual";
     return { id: r.id, title: r.title, why: r.closed_by === "manual" ? "只能你本人做" : WHY_LABEL[key] ?? key };
   });
 
-  const fixed = solved.filter((s) => s.kind.startsWith("修复")).length;
-  const invest = solved.length - fixed;
   const decisionsAll = listDecisions(db).sort((a, b) => Number(b.decision.kind === "risk") - Number(a.decision.kind === "risk"));
   const flow = [
     { label: "新发现", n: fresh.length + rejects.reduce((s, r) => s + r.n, 0) },
     { label: "拒收", n: rejects.reduce((s, r) => s + r.n, 0) },
-    { label: "修好落地", n: fixed },
-    { label: "调查出结论", n: invest },
+    { label: "关单", n: claimed.length },
     { label: "移出账本", n: moved.length },
     { label: "待裁定存量", n: decisionsAll.length },
     { label: "还开着", n: open.length },
@@ -102,22 +74,14 @@ export async function gatherReport(db: Database, input: { top: { id: string; nex
   const perDay = (sql: string) => { const m = new Map((db.query(sql).all(start) as { d: string; n: number }[]).map((r) => [r.d, r.n])); return days.map((d) => m.get(d) ?? 0); };
   const added = perDay(`SELECT date(created_at, 'localtime') d, COUNT(*) n FROM todos WHERE created_at >= ? GROUP BY 1`);
   const closes = perDay(`SELECT date(closed_at, 'localtime') d, COUNT(*) n FROM todos WHERE status = 'done' AND closed_at >= ? GROUP BY 1`);
-  const autoCloses = perDay(`SELECT date(closed_at, 'localtime') d, COUNT(*) n FROM todos WHERE status = 'done' AND closed_by LIKE 'autopilot:%' AND closed_at >= ? GROUP BY 1`);
   const reopened = perDay(`SELECT date(at, 'localtime') d, COUNT(*) n FROM todo_events WHERE by = 'reopen' AND at >= ? GROUP BY 1`);
-  const rounds = days.map((d) => {
-    const f = join(OBS_DIR, "autopilot", d, "run.json");
-    if (!existsSync(f)) return null;
-    const bs = (JSON.parse(readFileSync(f, "utf8")).bundles ?? []).filter((b: any) => b.rounds > 0);
-    return bs.length ? bs.reduce((s: number, b: any) => s + b.rounds, 0) / bs.length : null;
-  });
   const trends = [
     { label: "每天新发现", unit: "条", values: added },
-    { label: "自动关单占比", unit: "%", values: closes.map((c, i) => (c ? Math.round((autoCloses[i] / c) * 100) : null)) },
+    { label: "每天关单", unit: "条", values: closes },
     { label: "错关（被重新打开）", unit: "条", values: reopened },
-    { label: "平均重试轮数", unit: "轮", values: rounds },
   ];
 
-  return { date: new Date(now).toLocaleDateString("sv"), run, decisions: decisionsAll.slice(0, MAX_DECISIONS), waitingTotal: decisionsAll.length, themes, solved, claimed, left: [...stuck, ...left], moved, flow, trends, days };
+  return { date: new Date(now).toLocaleDateString("sv"), decisions: decisionsAll.slice(0, MAX_DECISIONS), waitingTotal: decisionsAll.length, themes, claimed, left, moved, flow, trends, days };
 }
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -164,7 +128,6 @@ export function renderReport(d: ReportData, cli: string): string {
 <ol>${r.decision.options.map((o, i) => `<li>${esc(o)}${i === 0 ? '<span class="rec">推荐</span>' : ""}<code>todo.ts decide ${esc(r.id)} ${i + 1}</code></li>`).join("")}</ol>
 <p class="dim">不裁定：${esc(r.decision.if_ignored)}。不做：<code>todo.ts decide ${esc(r.id)} dismiss</code></p></div>`).join("");
   const themes = d.themes.map((t) => `<div class="theme"><h3>${esc(t.title)}</h3><p>${esc(t.background)}</p>${t.impact ? `<p class="dim">影响：${esc(t.impact)}</p>` : ""}<ul>${t.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("");
-  const runLine = d.run ? `夜跑 ${esc(d.run.date)}：${esc(d.run.status)}${d.run.deployed?.length ? `，已发测试 ${esc(d.run.deployed.join("、"))}` : ""}` : "昨晚没有夜跑记录";
   return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>工作报告 ${esc(d.date)}</title><style>
 :root{--surface:#fcfcfb;--text:#0b0b0b;--text2:#52514e;--grid:#e4e3df;--series:#2a78d6;--tag:#b3261e}
 body{margin:0;background:var(--surface);color:var(--text);font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
@@ -175,12 +138,11 @@ code{background:#f0efec;border-radius:4px;padding:1px 5px;font-size:12px;margin-
 table{width:100%;border-collapse:collapse;table-layout:fixed}th{text-align:left;color:var(--text2);font-weight:500}th,td{padding:6px 8px;border-bottom:1px solid var(--grid);vertical-align:top;word-break:break-word}
 .sparks{display:flex;gap:20px}.spark{width:225px}.big{font-size:22px;font-weight:600}details summary{cursor:pointer;color:var(--text2)}
 </style></head><body><main>
-<h1>工作报告 ${esc(d.date)}</h1><p class="dim">${runLine}</p>
+<h1>工作报告 ${esc(d.date)}</h1>
 <h2>今天的去向</h2>${flowChart(d.flow)}
 <h2>待你裁定（${d.waitingTotal}）</h2>${cards || none("没有要你定的事")}${d.waitingTotal > d.decisions.length ? `<p class="dim">还有 ${d.waitingTotal - d.decisions.length} 条，<code>todo.ts decisions</code> 查看</p>` : ""}
 <h2>遇到的问题</h2>${themes || none("没有新问题")}
-<h2>解决了（${d.solved.length}）</h2>${d.solved.length ? table(["问题", "类型", "改动 / 结论", "验收", "提交"], d.solved.map((s) => [esc(s.title), esc(s.kind), esc(s.what), s.check ? `<code>${esc(s.check)}</code>` : "", esc(s.commit)])) : none("没有带验收回执的解决项")}
-<h2>声称已修（${d.claimed.length}）</h2>${d.claimed.length ? `<p class="dim">人工会话关单，没有自动验收回执</p>${table(["问题", "依据"], d.claimed.map((c) => [esc(c.title), esc(c.by)]))}` : none("无")}
+<h2>已关单（${d.claimed.length}）</h2>${d.claimed.length ? `${table(["问题", "依据"], d.claimed.map((c) => [esc(c.title), esc(c.by)]))}` : none("无")}
 <h2>遗留（${d.left.length}）</h2>${d.left.length ? table(["问题", "仓", "卡在哪", "下一步", "已开"], d.left.map((l) => [esc(l.title), esc(l.repo), esc(l.stuck), esc(l.next), l.days ? `${l.days} 天` : ""])) : none("无")}
 <h2>趋势（近 30 天）</h2><div class="sparks">${d.trends.map((t) => spark(t, d.days)).join("")}</div>
 <h2>移出账本（${d.moved.length}）</h2>${d.moved.length ? `<details><summary>展开，判断错了用 <code>todo.ts reopen &lt;id&gt;</code></summary>${table(["问题", "原因", "id"], d.moved.map((m) => [esc(m.title), esc(m.why), esc(m.id)]))}</details>` : none("无")}
@@ -201,6 +163,6 @@ export async function publishReport(db: Database, input: { top: { id: string; ne
   const token = up.exitCode === 0 ? up.stdout.toString().match(/"file_token"\s*:\s*"([^"]+)"/)?.[1] : null;
   if (!token) { console.error(`todo-report: upload failed: ${up.stderr.toString().slice(0, 200)}`); return { file, line: null }; }
   const n = (l: string) => d.flow.find((f) => f.label === l)!.n;
-  const line = `**工作报告 ${d.date}**：修好 ${n("修好落地")} 条，等你裁定 ${n("待裁定存量")} 条，还开着 ${n("还开着")} 条。${cfg.file_base}${token}`;
+  const line = `**工作报告 ${d.date}**：关单 ${n("关单")} 条，等你裁定 ${n("待裁定存量")} 条，还开着 ${n("还开着")} 条。${cfg.file_base}${token}`;
   return { file, line };
 }

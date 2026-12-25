@@ -73,9 +73,7 @@ git clone https://github.com/vitoliu93/harness-dev-plugins.git
 bash harness-dev-plugins/skills/ccobs/scripts/install.sh
 ```
 
-The script also installs a nightly `autopilot` job. It stays idle until you
-fill `~/.claude/observability/autopilot/config.json`. Without the hourly job,
-the session-start hook still replays the last five lines of `LEARNED.md`.
+Without the hourly job, the session-start hook still replays the last five lines of `LEARNED.md`.
 
 ## All skills
 

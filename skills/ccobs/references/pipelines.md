@@ -39,26 +39,9 @@ In Claude Code, `add` stamps the item with `CLAUDE_CODE_SESSION_ID`. The Stop
 hook `hooks/scripts/todo-sweep.ts` blocks the stop while that session has open
 items of its own and lists them; the agent fixes and closes them. One block is
 one round. After 5 rounds in a chain of stops, or 5 hand-backs of one item, the
-rest stays open for the nightly autopilot and is not listed again
+rest stays open and is not listed again
 (`${CCOBS_DIR}/todo-sweep/<session>.json`). `keep <id> --why` works only on an
 item the hook has handed back; it moves the item to the decision queue.
 
 An item needs a known repo and a live anchor (IK id, commit, or a repo file);
 `fileTodo` rejects the rest into `todo_rejects`.
-
-## Autopilot
-
-`scripts/autopilot.ts` runs nightly at 01:00 (launchd `com.vito.ccobs.autopilot`),
-a script state machine with no host agent. It turns open items into spec bundles,
-lands them on each repo's integration branch, and deploys to test. Never production
-or a Desktop release.
-
-- Config: `${CCOBS_DIR}/autopilot/config.json` (repos, model chains, limits). Run
-  `bun autopilot.ts --check-repos` after changing a repo's commands.
-- Trial run: `--force --no-land --repo <name> --ids <id>`.
-- Results: `${CCOBS_DIR}/autopilot/<date>/run.json` and receipts; the HTML report
-  goes out with `todo-review.ts`.
-- User decisions: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.
-- Roles run in `$AUTOPILOT_WT_ROOT/<date>/`. Claude roles run headless, because
-  each new worktree stops an interactive claude at the trust dialog; pi roles run
-  in Herdr. launchd PATH comes from `install.sh`.

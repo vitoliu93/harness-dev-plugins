@@ -42,17 +42,15 @@ Detail for all three: [pipelines.md](references/pipelines.md).
   A session parks an item with `add` (known repo, live anchor: IK id, commit,
   or a repo file); the todo-sweep Stop hook hands it back to be fixed before
   the session ends. `keep <id> --why` moves what only the user can clear to
-  the decision queue. `reopen <id>` undoes a wrong close.
-- **Autopilot** — `scripts/autopilot.ts` runs nightly, lands open items on each
-  repo's integration branch and deploys to test. Never production or a Desktop
-  release. User decisions: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.
+  the decision queue: `todo.ts decisions`, `todo.ts decide <id> <n|dismiss>`.
+  `reopen <id>` undoes a wrong close.
 - **Pause** — while `~/.claude/observability/todo.off` exists, the hooks, distill,
-  todo-review and autopilot skip the ledger. Delete the file to resume.
+  and todo-review skip the ledger. Delete the file to resume.
 
 ## Read on demand
 
 - [data-model.md](references/data-model.md) — source/model, eleven adapters
 - [operations.md](references/operations.md) — install, ingest flags, layout
-- [pipelines.md](references/pipelines.md) — rules digest, todo ledger, autopilot
+- [pipelines.md](references/pipelines.md) — rules digest, todo ledger
 - [queries.md](references/queries.md) — views, Cursor SQL
 - [data-quality.md](references/data-quality.md) — filters, new source, wiring

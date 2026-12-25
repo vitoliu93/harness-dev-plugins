@@ -33,7 +33,7 @@ const TODO_CONVENTION =
   "an item leaves your hands only after you read the code, tried the fix, and hit something the user alone can clear " +
   `(a decision, a login or approval, an irreversible step, access or data you do not have): \`bun "${TODO_CLI}" keep <id> --why "<查了什么；卡在哪>"\`. ` +
   "\"Out of scope\" and \"too big\" are not blockers. No repo or lasting evidence (temp paths do not count), no record: fix it or name it in the wrap-up. Irreversible steps, ask first. " +
-  `Open items from earlier sessions are not part of the sweep; starting on one: \`bun "${TODO_CLI}" claim <id>\` so the nightly autopilot skips it. Resolved an open item: \`bun "${TODO_CLI}" close <id> --by "<commit>"\`.`;
+  `Open items from earlier sessions are not part of the sweep. Resolved an open item: \`bun "${TODO_CLI}" close <id> --by "<commit>"\`.`;
 
 function printTodos(cwd: string): void {
   try {
