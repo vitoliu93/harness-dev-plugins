@@ -23,5 +23,4 @@
 ## Wiring
 
 - Stop hook → `obs-enqueue.ts`
-- skill-forge fleet check usage section reads `v_skill_usage` / change-since-edit signals
 - debrief may read this session's turn stats at close

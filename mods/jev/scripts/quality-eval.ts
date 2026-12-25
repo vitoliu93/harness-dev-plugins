@@ -12,10 +12,8 @@ const cases: Case[] = [
   { name: "grill-me", prompt: "方向还不清楚，盘问我，把设计树每个分支问清楚再动手", want: ["grill-me"] },
   { name: "ccobs", prompt: "把最近的会话 ingest 进 obs.db，然后给我看用量统计", want: ["ccobs"] },
   { name: "orchestrate", prompt: "这个任务需要调研、开发、审核几个角色一起干，帮我组队推进到完成", want: ["orchestrate"], ok: ["use-agents"] },
-  { name: "fleet-check", prompt: "给整个技能集做一次健康检查：风格、重叠、过期、触发评测都跑一遍", want: ["skill-forge"] },
   { name: "use-html", prompt: "用一页 HTML 帮我看懂这个仓库的模块怎么互相调用", want: ["use-html"] },
   { name: "use-agents", prompt: "起一个独立的 opus agent 去跑测试，给我启动命令，顺便告诉我它的定义文件在哪", want: ["use-agents"], ok: ["orchestrate", "herdr"] },
-  { name: "skill-forge", prompt: "新建一个技能，把'查 TLS 日志'这套流程沉淀成 skill，过风格和触发评测", want: ["skill-forge"], ok: ["plugin-dev:skill-development"] },
   { name: "debrief", prompt: "收盘：把这次的计划归档，沉淀进 ccobs，顺便改掉那条被证明错了的规则", want: ["debrief"], ok: ["ccobs"] },
   // B. only the context says which skill
   { name: "ctx-approve-grill", prompt: "好，就这么办", recent: [{ role: "user", text: "这个需求我自己也没想清楚" }, { role: "assistant", text: "建议先盘问一轮，把设计树的每个分支问清楚再开工。" }], want: ["grill-me"] },

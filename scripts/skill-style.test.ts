@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { audit_workspace, find_skill_dirs } from "./skill_style.ts";
+import { audit_workspace, find_skill_dirs } from "./skill-style.ts";
 
 describe("skill style", () => {
   let root: string;

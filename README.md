@@ -78,13 +78,12 @@ Without the hourly job, the session-start hook still replays the last five lines
 
 | Skill | What it does |
 |---|---|
-| debrief | Archive plan artifacts, distill the session into ccobs, then improve, merge, or retire skills before adding a candidate. |
+| debrief | Distill the session into ccobs, correct a rule that proved wrong, then improve, merge, or retire skills before adding a candidate. |
 | use-agents | Start an independent agent and find its local route or definition. |
 | grill-me | Round-by-round interview across a design tree until every branch is settled. |
 | use-html | One HTML page of diagrams and charts that makes a concept, repo, flow, document, retro, or report quick to grasp. |
 | ccobs | Build or query the agent observability ledger obs.db. |
 | orchestrate | Compose agent roles and coordinate their work through completion. |
-| skill-forge | Hold this fleet's gates (style, overlap, call site) on top of the client's own `skill-creator`, `claude plugin eval` and `claude plugin details`. |
 | chief-of-staff | Supervise running coding agents, verify primary evidence, and clear external blockers (`/chief-of-staff`). |
 | in-your-own-words | Research the request, restate it in your own words, and wait for the user's go before acting (`/in-your-own-words`). |
 | spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
@@ -99,7 +98,7 @@ plugin, not here.
 `hooks/hooks.json` registers:
 
 - SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention)
-- PreToolUse: `worktree-guard.sh`, `skill-atlas-guard.sh`, `skill-path-fallback.sh`
+- PreToolUse: `worktree-guard.sh`, `skill-style-guard.sh`, `skill-path-fallback.sh`
 - PostToolUse: `security-warning-relay.ts`
 - Stop: `learn-capture.ts`, `obs-enqueue.ts`, `todo-sweep.ts`
 
@@ -152,7 +151,8 @@ Manual: `mods/fleet/README.md`.
 ```
 .claude-plugin/   # plugin.json + marketplace.json
 .codex-plugin/    # Codex plugin.json
-skills/           # 10 active skills
+skills/           # 9 active skills
+scripts/          # skill-style.ts, the style check the commit guard runs
 hooks/            # shared hook registration + scripts
 mods/jev/         # optional Claude-only Mod (marketplace entry `dev-kit-jev`)
 mods/fleet/       # optional Claude-only Mod (marketplace entry `dev-kit-fleet`)
@@ -167,8 +167,7 @@ the loaded `SKILL.md`; keep the assignment and use in the same shell command.
 This works with both Claude Code's `Base directory for this skill` and the skill
 path exposed by Codex. Codex-only invocation settings live in
 `skills/*/agents/openai.yaml`; Claude Code safely ignores those files. Tool
-ledgers default under `$HOME/.claude/observability/` — override with `CCOBS_DIR`,
-`SKILL_ATLAS_DIR`.
+ledgers default under `$HOME/.claude/observability/` — override with `CCOBS_DIR`.
 Handoff files use `HANDOFF_DIR` (default `${TMPDIR:-/tmp}`). External docs use
 `EXTERNAL_DOCS_DIR`.
 

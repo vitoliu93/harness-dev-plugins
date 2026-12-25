@@ -109,7 +109,7 @@ sqlite3 ${CCOBS_DIR:-$HOME/.claude/observability}/obs.db \
 ```
 
 A candidate at **seen ≥ 3** → run (a) and (b) against it once more; still nothing →
-propose `skill-forge` (ask user). Apply near-neighbor + boundary tests before proposing.
+propose a new skill (ask user). Draft it with the client's `skill-creator`; the repo's own rules decide whether it ships.
 
 ### Harness drift
 

@@ -14,6 +14,15 @@
 - 技能要轻。`SKILL.md` 保持短，细节放 `references/` 按需读。`description` 一两句话说清用途和什么时候用。
 - 迭代先做减法。能删的先删，合并优于新增。
 
+## 新建或修改技能
+
+- 先试着并进相近的技能，并不进去才新建。
+- 起草和改写用客户端自带的 `skill-creator`；会话里没有时手写。
+- 风格按 `docs/skill-style.md`。`skill-style-guard` hook 在提交时运行 `scripts/skill-style.ts`，有问题就拦。
+- 新技能在 `evals/` 里有一个触发用例和一个相近请求的反例，`claude plugin eval . --case '<技能名>-*'` 通过。
+- `claude plugin details dev-kit@vito-agents` 里该技能的 on-invoke 不超过 700 token。
+- 在 `docs/skill-call-sites.md` 补一行调用点。
+
 ## 双端兼容
 
 - `skills/` 是 Claude Code 和 Codex 共用的唯一技能来源。不要为两个客户端复制 `SKILL.md`。
@@ -38,8 +47,7 @@
 ```bash
 bun test
 bash skills/use-agents/scripts/wait-result.selftest.sh
-bun skills/skill-forge/scripts/skill_style.ts --workspace-root skills --fail-on-issues
-bun skills/skill-forge/scripts/build_skill_atlas.ts --workspace-root skills --fail-on-style
+bun scripts/skill-style.ts --workspace-root skills --fail-on-issues
 claude plugin validate --strict .
 claude plugin validate --strict mods/jev
 bunx tsc -p mods/jev/tsconfig.json
