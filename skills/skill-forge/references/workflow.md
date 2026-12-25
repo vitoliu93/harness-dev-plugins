@@ -26,7 +26,7 @@ Job, real inputs/outputs, neighbor exclusion, constraints. grill-me for CEO-only
 Load the client's `skill-creator` skill for the draft and for later rewrites. Give it the intent from step 1 and
 [style-contract.md](style-contract.md) as constraints: two-line description, present-tense runtime docs, portable
 paths, gate-preserving progressive disclosure, fictional public examples. Skip its description-widening loop: routing
-is tuned in step 3.
+is tuned in step 3. No `skill-creator` in the session → write the draft by hand; the gates stay the same.
 
 - Depth → `references/`, steps → `scripts/`.
 - user/hook only: `disable-model-invocation: true`, narrow description, no eval cases.
