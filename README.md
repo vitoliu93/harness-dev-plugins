@@ -84,10 +84,9 @@ Without the hourly job, the session-start hook still replays the last five lines
 | use-html | One HTML page of diagrams and charts that makes a concept, repo, flow, document, retro, or report quick to grasp. |
 | ccobs | Build or query the agent observability ledger obs.db. |
 | orchestrate | Compose agent roles and coordinate their work through completion. |
-| skill-forge | Create or improve skills, or check the whole fleet, through deterministic and semantic style (`style_review.ts`), budget, routing, and trigger gates. |
+| skill-forge | Hold this fleet's gates (style, overlap, call site) on top of the client's own `skill-creator`, `claude plugin eval` and `claude plugin details`. |
 | chief-of-staff | Supervise running coding agents, verify primary evidence, and clear external blockers (`/chief-of-staff`). |
 | in-your-own-words | Research the request, restate it in your own words, and wait for the user's go before acting (`/in-your-own-words`). |
-| session-lens | Open a live local page that shows one session as a Trajectory ledger and a Statistics table. |
 | spark-me | Route a fuzzy hunch, inner knot, or half-formed decision to one to three thinkers who cut it down to its real question (`/spark-me`). |
 
 Skill design: each skill is short, `SKILL.md` holds only what the model would
@@ -99,11 +98,10 @@ plugin, not here.
 
 `hooks/hooks.json` registers:
 
-- SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention), `plan-anchor.ts`
+- SessionStart: `session-replay.ts` (rules and the `[LEARN]` convention)
 - PreToolUse: `worktree-guard.sh`, `skill-atlas-guard.sh`, `skill-path-fallback.sh`
 - PostToolUse: `security-warning-relay.ts`
 - Stop: `learn-capture.ts`, `obs-enqueue.ts`, `todo-sweep.ts`
-- PostCompact: `compact-audit.ts`
 
 A hook that only adds text to the context stays only while
 `bun hooks/scripts/inject-evidence.ts` shows that sessions follow it. Restart
@@ -154,7 +152,7 @@ Manual: `mods/fleet/README.md`.
 ```
 .claude-plugin/   # plugin.json + marketplace.json
 .codex-plugin/    # Codex plugin.json
-skills/           # 11 active skills
+skills/           # 10 active skills
 hooks/            # shared hook registration + scripts
 mods/jev/         # optional Claude-only Mod (marketplace entry `dev-kit-jev`)
 mods/fleet/       # optional Claude-only Mod (marketplace entry `dev-kit-fleet`)
@@ -175,13 +173,10 @@ Handoff files use `HANDOFF_DIR` (default `${TMPDIR:-/tmp}`). External docs use
 `EXTERNAL_DOCS_DIR`.
 
 Machine-local settings stay out of the repo, in the observability dir:
-`skill-aliases.json` (skill renames into your own private plugins, merged over
-`skills/skill-forge/aliases.json`; override the path with `SKILL_ALIASES_LOCAL`)
-and `repo-roots.txt` (one workspace root per line; the todo ledger finds repos
+`repo-roots.txt` (one workspace root per line; the todo ledger finds repos
 one level below each root; `TODO_REPO_ROOTS` overrides it; default `~/codebase`).
 
 ## License
 
 MIT, see [LICENSE](LICENSE). It covers the code written for this repository.
-Vendored files keep their own licenses: `apps/session-lens/vendor/dsh/` (its
-own `LICENSE`) and `mods/types/claude-code.d.ts` (copied from Claude Code).
+`mods/types/claude-code.d.ts` is copied from Claude Code and keeps its own license.

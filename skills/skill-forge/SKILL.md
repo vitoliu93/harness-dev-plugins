@@ -9,25 +9,22 @@ metadata:
 
 # skill-forge
 
-Full workflow: [workflow.md](references/workflow.md).
+The client does the generic work; this skill holds the fleet's gates. Full workflow: [workflow.md](references/workflow.md).
 
-```bash
-SKILL_FORGE_DIR="<absolute path of the directory containing this SKILL.md>";
-SKILLS_ROOT="$SKILL_FORGE_DIR/..";
-FORGE="$SKILL_FORGE_DIR/scripts";
-```
+| Need | Use |
+|---|---|
+| draft, rewrite, or compare versions of a skill | the client's `skill-creator` skill |
+| trigger and behaviour evals | `claude plugin eval <plugin root> --case '<skill>-*'` |
+| token budget | `claude plugin details <plugin>@<marketplace>` |
 
 ## Hard gates
 
 - Near-neighbor indistinguishable → merge, don't create
-- Deterministic runtime style → zero `skill_style.ts` findings
-- Semantic runtime style → zero `style_review.ts` findings (model judge through `pi`, key `skill-style-review` or `default` in llm.json)
-- model-invoked → evals P=R=1.0 before ship
-- SKILL.md body ≤700 tokens
+- Style → zero `skill_style.ts` findings ([contract](references/style-contract.md)) and zero `style_review.ts` findings ([contract](references/style-review-contract.md))
+- model-invoked → one trigger case and one near-miss negative case under the plugin's `evals/`, both passing `claude plugin eval`
+- SKILL.md on-invoke cost ≤700 tokens in `claude plugin details`
 - call-site row required
-
-Style rules and remediation: [style-contract.md](references/style-contract.md).
-Semantic review CLI, output schema, and categories: [style-review-contract.md](references/style-review-contract.md).
+- A `skill-creator` draft passes the same gates; the style contract wins over its advice
 
 ## Fleet check
 
@@ -45,5 +42,5 @@ callsite: <orphans/⚠ | wired>
 xref    : <stale names | clean>
 usage   : <top/zero | post-change zero | obs.db absent>
 inject  : <hooks under 10% followed | all kept>
-proposed: <actions → debrief Move 3>
+proposed: <actions → debrief Move 2>
 ```

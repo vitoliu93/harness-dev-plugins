@@ -34,6 +34,7 @@
 - **context-audit** — memory 整理走客户端自带的 consolidate-memory;文档体检按需手做
 - **ceo-mode** — 编排走 orchestrate,监工走 chief-of-staff
 - **self-profile** — 无替代,按需手做
+- **session-lens** — 单会话用量走客户端自带的 explain-usage
 - **recall** — 先例查询用 ccobs 查 obs.db
 - **resume-learning** · **cto-audit** · **visual-evidence** — 无替代,按需手做
 - **take-over** · **rate-limit-watcher** — 会话接续和限额恢复走客户端自带功能

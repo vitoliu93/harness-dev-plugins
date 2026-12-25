@@ -8,7 +8,6 @@ test("a hook counts as followed only when a later turn does what it asked", () =
   const got = scan([
     say("[LEARN] feedback: too early, before the injection"),
     inject("<learn-convention>…</learn-convention>"),
-    inject("<plan-anchor>\nContext was just compacted.\n</plan-anchor>"),
     inject("<todo-convention>…</todo-convention>"),
     say("[LEARN] feedback: ship it", { command: "rg -n retry src" }),
   ].join("\n"));

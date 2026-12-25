@@ -1,21 +1,10 @@
-# Debrief moves — archive, memory, promotion
+# Debrief moves — memory, promotion
 
-## Move 1 — Archive
-
-When `docs/advanced-plans/<date>-<slug>/` belongs to this task:
-
-1. Fill `review.md` if still template (3–6 process bullets). Already filled → skip.
-2. Set `todo.md` Current State to `Status: closed`.
-3. Move to `docs/advanced-plans/_archive/<date>-<slug>/`; commit `chore(<slug>): archive plan`.
-   Multi-repo workspace root → move only, no commit.
-
-No plan dir → skip silently.
-
-## Move 2 — Sediment into ccobs
+## Move 1 — Sediment into ccobs
 
 不写记忆 md。这个会话已经被 ccobs 观测下来了，收盘只做两件事。
 
-### 2a 立刻蒸馏本会话
+### 1a 立刻蒸馏本会话
 
 平时要等 launchd 那一轮（每小时，且 distill 至少滞后 30 分钟）。收盘时手动提前，
 这样今天的规则今晚就能用上：
@@ -29,7 +18,7 @@ bun "$CCOBS_SKILL_DIR/scripts/rollup.ts"
 
 三条分开跑：前一条失败后面不会执行。任一条失败就说一句，不要重试到底。
 
-### 2a′ 补齐结论
+### 1a′ 补齐结论
 
 蒸馏出的 `conclusion` 是给下次接着做同一件事的人看的，必须有「为什么」：最后判断是什么、
 放弃了哪条路、为什么放弃、留下了什么。你在场，你比蒸馏模型清楚。读回来看一眼：
@@ -48,7 +37,7 @@ sqlite3 ${CCOBS_DIR:-$HOME/.claude/observability}/obs.db \
 
 以后查到这场会话的人先看这一行；写得像 summary，两周后查到也没用。
 
-### 2d 本周摩擦
+### 1d 本周摩擦
 
 ```bash
 CCOBS_SKILL_DIR="<absolute path of the directory containing the loaded ccobs/SKILL.md>";
@@ -57,7 +46,7 @@ bun "$CCOBS_SKILL_DIR/scripts/weekly-friction.ts"
 
 输出照抄进「摩擦」行。比上周高，加一句你觉得是哪类事在涨；不高就只放数字。
 
-### 2b 纠正被打脸的规则
+### 1b 纠正被打脸的规则
 
 开场注入的规则你带着干了一整天。回头只问一句：**有没有哪条照着做反而错了。**
 
@@ -78,7 +67,7 @@ bun "$CCOBS_SKILL_DIR/scripts/weekly-friction.ts"
 
 改错了可以回滚：`rules/.bak/` 留了最近 5 份带时间戳的备份。
 
-## Move 3 — Promote
+## Move 2 — Promote
 
 The skill library is maintained, not only grown. After reviewing the session, walk
 (a)→(d) in order and stop at the first that holds.
@@ -127,6 +116,4 @@ propose `skill-forge` (ask user). Apply near-neighbor + boundary tests before pr
 Fix stale paths, wrong assumptions, missing hooks/templates in the harness repo when fresh.
 For agent routes, inspect `${CCOBS_DIR:-$HOME/.claude/observability}/agents/quota.json` for stale reset records.
 
-For compaction: read `${CCOBS_DIR:-$HOME/.claude/observability}/compaction.jsonl` for this session.
-Repeated `dropped` anchors (参考真源, prototype.html, done criteria) → fix plan-anchor / goal.md anchors, not longer summaries.
 

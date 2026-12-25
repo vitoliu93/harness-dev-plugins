@@ -85,27 +85,19 @@ findings cannot be disabled.
 
 ```bash
 SKILL_FORGE_DIR="<absolute path of the directory containing the loaded skill-forge/SKILL.md>";
-SKILLS_ROOT="$SKILL_FORGE_DIR/..";
-FORGE="$SKILL_FORGE_DIR/scripts";
-for d in "$SKILLS_ROOT"/*/evals; do
-  s=$(basename "$(dirname "$d")")
-  bun "$FORGE/trigger_eval.ts" --description-file "$SKILLS_ROOT/$s/SKILL.md" \
-    --cases "$d/trigger_cases.json" --semantic-config "$d/semantic_config.json"
-done
+claude plugin eval "$SKILL_FORGE_DIR/../.." --case '*-trigger' --judge-model sonnet;
+claude plugin eval "$SKILL_FORGE_DIR/../.." --case '*-negative' --judge-model sonnet
 ```
 
-Gate: P=R=1.0. Description edit without re-run = lint failure.
+Gate: every model-invoked skill has both cases and both pass. Description edit without re-run = lint failure.
 
 ## 6. Context budget
 
 ```bash
-SKILL_FORGE_DIR="<absolute path of the directory containing the loaded skill-forge/SKILL.md>";
-SKILLS_ROOT="$SKILL_FORGE_DIR/..";
-FORGE="$SKILL_FORGE_DIR/scripts";
-bun "$FORGE/context_sizer.ts" "$SKILLS_ROOT/<name>" --json
+claude plugin details <plugin>@<marketplace>
 ```
 
-SKILL.md body >700 tokens → move detail to `references/`.
+On-invoke >700 tokens → move detail to `references/`.
 
 ## 7. Call sites
 
@@ -127,13 +119,11 @@ Stale skill names in docs = lint failure.
 
 ## 9. Usage
 
-Skip if no obs.db. Fold aliases via `aliases.json`:
+Skip if no obs.db.
 
 ```bash
-SKILL_FORGE_DIR="<absolute path of the directory containing the loaded skill-forge/SKILL.md>";
-SKILLS_ROOT="$SKILL_FORGE_DIR/..";
 DB=${CCOBS_DIR:-$HOME/.claude/observability}/obs.db;
-bun "$SKILL_FORGE_DIR/scripts/skill_usage.ts" --db "$DB" --aliases "$SKILL_FORGE_DIR/aliases.json" --days 30
+sqlite3 -header -column "$DB" "SELECT replace(tc.skill,'dev-kit:','') skill, COUNT(*) calls, MAX(substr(tc.ts,1,10)) last FROM tool_calls tc WHERE tc.tool IN ('Skill','SlashCommand') AND tc.ts>=date('now','-30 day') GROUP BY 1 ORDER BY 2 DESC"
 ```
 
 Zero-use after description change ≠ death. Triage: scene absent / scene present but no trigger / inlined by ship.

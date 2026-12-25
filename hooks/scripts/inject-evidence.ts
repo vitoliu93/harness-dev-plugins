@@ -26,13 +26,6 @@ export const HOOKS: Hook[] = [
   // session-replay carries two conventions; each is judged on its own
   { name: "session-replay/todo", fired: (s) => s.includes("<todo-convention>"), followed: (t) => t.tools.includes("todo.ts") },
   { name: "session-replay/learn", fired: (s) => s.includes("<learn-convention>"), followed: (t) => /^\[LEARN\]/m.test(t.text) },
-  {
-    // followed = the agent went back to the plan directory after compaction
-    name: "plan-anchor",
-    // an anchor with no plan body under it injected nothing and does not count as fired
-    fired: (s) => /<plan-anchor>[\s\S]*\n### /.test(s),
-    followed: (t, s) => listed(s, /\((\/[^)\n]+)\/goal\.md\)/g).some((dir) => t.tools.includes(dir)),
-  },
 ];
 
 /** hook name → did a later assistant turn follow it; absent = never fired in this transcript. */

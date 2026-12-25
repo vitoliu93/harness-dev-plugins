@@ -1,6 +1,6 @@
 {
   "name": "dev-kit-jev",
-  "version": "2.99.1",
+  "version": "2.100.0",
   "description": "Optional Claude Mod: contextual skill recommendations through Jev.",
   "author": {
     "name": "vito"
