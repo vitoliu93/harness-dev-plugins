@@ -22,10 +22,13 @@ your settings instead of typing it before every command:
 ```
 
 **The key is the only switch.** Export `TYPESAFE_API_KEY` (or set the `apiKey`
-option). With the plugin installed and a key in your shell — a lot of people
-export it in `.zshrc` — every prompt you type starts going to TypeSafe; there is
-no separate on/off flag. To stop that, remove the key or uninstall the plugin.
-With no key it does nothing at all: no request, no injection, no warning.
+option). Put the export in `~/.zshenv`: the desktop app does not inherit shell
+variables, so when the variable is unset the Mod asks `zsh` for it once per
+session, and that reads `~/.zshenv` but not `~/.zshrc`. With the plugin
+installed and a key in place, every prompt you type starts going to TypeSafe;
+there is no separate on/off flag. To stop that, remove the key, set the variable
+to an empty string, or uninstall the plugin. With no key it sends nothing and
+injects nothing, with no warning.
 
 ### From source, for debugging
 

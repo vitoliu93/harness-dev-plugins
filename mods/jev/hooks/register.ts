@@ -6,6 +6,7 @@ const SKILL_CACHE_MS = 300_000;
 
 export function register(on: On, options: PluginOptions): void {
   const skillCache = new Map<string, { at: number; rows: unknown }>();
+  let zshKey: Promise<string> | undefined;
   on("prompt.submit", async ($, e, next) => {
     // Notifications and plugin-generated prompts must never start another routing loop.
     if (!["composer", "bridge", "sdk"].includes(e.origin?.kind) || !e.text.trim() || /^[!/]/.test(e.text.trim())) return next(e);
@@ -15,7 +16,13 @@ export function register(on: On, options: PluginOptions): void {
     let abort: (() => void) | undefined;
     try {
       // The key is the only switch: no key, no Jev.
-      const key = String(options.apiKey || await $.env.get("TYPESAFE_API_KEY") || "");
+      let key = String(options.apiKey || "");
+      if (!key) {
+        const envKey = await $.env.get("TYPESAFE_API_KEY");
+        // GUI launches (the desktop app) skip ~/.zshenv, so ask zsh once per session. An empty variable still means off.
+        key = envKey ?? await (zshKey ??= $.process.run(["zsh", "-c", 'printf "\\n%s" "$TYPESAFE_API_KEY"'], { timeoutMs: 1000 })
+          .then(r => r.exitCode === 0 ? r.stdout.split("\n").at(-1)!.trim() : "", () => ""));
+      }
       if (key) {
         const timeoutMs = Math.min(8000, Math.max(200, Number(options.timeoutMs) || 3000));
         const deadline = new Promise<null>(resolve => {

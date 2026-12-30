@@ -5,14 +5,16 @@ tier("user");
 const secret="synthetic-test-key-never-real";
 const skills=[{name:"fiction-plan",description:"Write and track a dev plan"},{name:"fiction-kit:fiction-plan",description:"duplicate of the workspace one"},{name:"fiction-html",description:"Build one HTML explainer"}];
 const answer={answers:{s0:{type:"noul",noul:0.9},s1:{type:"noul",noul:0.2}}};
-function fixture(on:On, options:{key?:string,skills?:unknown,answer?:unknown,delay?:number,bad?:boolean,throwNext?:boolean}={}){
+function fixture(on:On, options:{key?:string,skills?:unknown,answer?:unknown,delay?:number,bad?:boolean,throwNext?:boolean,zsh?:string|Error}={}){
  const clock=mock.clock(on,{now:Date.parse("2026-09-22")});
  const env:Record<string,string|undefined>={HOME:"/fiction",TYPESAFE_API_KEY:options.key??secret};
  const sent:any[]=[];const logs:string[]=[];const processes:any[]=[];const seen:any[]=[];const messages:any[]=[];
  on("env.get",($,e)=>({value:env[e.name]}));
  on("session.cwd",()=>({value:"/fiction/repo"}));
  on("session.messages",()=>({value:messages}));
- on("process.run",($,e)=>{processes.push(e);return {value:{exitCode:0,stdout:JSON.stringify(options.skills??skills),stderr:"",isStdoutTruncated:false,isStderrTruncated:false}};});
+ on("process.run",($,e)=>{processes.push(e);
+  if(e.argv[0]==="zsh"){if(options.zsh instanceof Error)throw options.zsh;return {value:{exitCode:0,stdout:options.zsh??"\n",stderr:"",isStdoutTruncated:false,isStderrTruncated:false}};}
+  return {value:{exitCode:0,stdout:JSON.stringify(options.skills??skills),stderr:"",isStdoutTruncated:false,isStderrTruncated:false}};});
  on("ui.log",($,e)=>{logs.push(e.text);return {value:undefined};});
  on("http.fetch",async($,e)=>{sent.push(e);if(options.delay)await clock.sleep(options.delay);return {value:{ok:!options.bad,status:options.bad?401:200,headers:{},text:options.bad?secret:JSON.stringify(options.answer??answer)}};});
  on("prompt.submit",($,e)=>{seen.push(e);if(options.throwNext)throw new Error("downstream-failure");return {text:e.text,context:e.context,origin:e.origin};});
@@ -26,6 +28,17 @@ describe("register",()=>{
   const result=await $.prompt.submit(prompt);expect(result.text).toBe(prompt.text);expect(result.context).toBeUndefined();expect(f.sent).toEqual([]);expect(f.processes).toEqual([]);
   f.env.TYPESAFE_API_KEY=undefined; // unset, not just empty
   await $.prompt.submit(prompt);expect(f.sent).toEqual([]);
+ });
+ test("an unset variable is read from zsh once per session",async($,on)=>{
+  const f=fixture(on,{zsh:`noise from .zshenv\n${secret}`});f.env.TYPESAFE_API_KEY=undefined;
+  await $.prompt.submit(prompt);await $.prompt.submit(prompt);
+  expect(f.processes.filter(p=>p.argv[0]==="zsh").length).toBe(1);expect(f.sent.length).toBe(2);
+  expect(f.sent[0].init.headers.Authorization).toBe(`Bearer ${secret}`);expect(f.logs.join(" ")).not.toContain(secret);
+ });
+ test("a failing zsh lookup passes the prompt through and is not retried",async($,on)=>{
+  const f=fixture(on,{zsh:new Error("no zsh")});f.env.TYPESAFE_API_KEY=undefined;
+  await $.prompt.submit(prompt);const result=await $.prompt.submit(prompt);
+  expect(result.context).toBeUndefined();expect(f.sent).toEqual([]);expect(f.processes.length).toBe(1);expect(f.seen.length).toBe(2);
  });
  test("injects skills without changing the user input",async($,on)=>{
   const f=fixture(on);const result=await $.prompt.submit({...prompt,context:["existing"]});
